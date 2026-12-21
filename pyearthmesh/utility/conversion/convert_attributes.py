@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 
 from pyearthmesh.classes.edge import pyedge
@@ -8,6 +10,32 @@ from pyearthmesh.classes.mpas import pympas
 from pyearthmesh.classes.square import pysquare
 from pyearthmesh.classes.tin import pytin
 from pyearthmesh.classes.vertex import pyvertex
+
+logger = logging.getLogger(__name__)
+
+
+def _build_edge(vertex_start, vertex_end, edge_id, context):
+    """Construct a pyedge, returning None and logging a warning on zero-length edges."""
+    try:
+        edge = pyedge(vertex_start, vertex_end)
+    except ValueError as exc:
+        logger.warning(
+            "Skipping mesh cell (%s): invalid edge %s (vertices %s -> %s, "
+            "start=(%.6f, %.6f), end=(%.6f, %.6f)): %s",
+            context,
+            edge_id,
+            getattr(vertex_start, "lVertexID", None),
+            getattr(vertex_end, "lVertexID", None),
+            getattr(vertex_start, "dLongitude_degree", float("nan")),
+            getattr(vertex_start, "dLatitude_degree", float("nan")),
+            getattr(vertex_end, "dLongitude_degree", float("nan")),
+            getattr(vertex_end, "dLatitude_degree", float("nan")),
+            exc,
+        )
+        return None
+    if edge_id is not None:
+        edge.lEdgeID = int(edge_id)
+    return edge
 
 
 def convert_gcs_attributes_to_meshcell(
@@ -85,13 +113,13 @@ def convert_gcs_attributes_to_meshcell(
                 aVertexID_dummy = aVertexIndexOnEdge_in[j, :]
                 dummy_index_0 = np.where(aVertexID_in == aVertexID_dummy[0])[0]
                 if len(dummy_index_0) == 0:
-                    print("Vertex ID not found:", aVertexID_dummy[0])
+                    logger.warning("Vertex ID not found: %s", aVertexID_dummy[0])
                     return None
                 start_idx = dummy_index_0[0]
 
                 dummy_index_1 = np.where(aVertexID_in == aVertexID_dummy[1])[0]
                 if len(dummy_index_1) == 0:
-                    print("Vertex ID not found:", aVertexID_dummy[1])
+                    logger.warning("Vertex ID not found: %s", aVertexID_dummy[1])
                     return None
                 end_idx = dummy_index_1[0]
 
@@ -114,8 +142,14 @@ def convert_gcs_attributes_to_meshcell(
                 pVertex_start = aVertex[j]
                 pVertex_end = aVertex[(j + 1) % npoint]
 
-            pEdge = pyedge(pVertex_start, pVertex_end)
-            pEdge.lEdgeID = int(aEdgeID_in[j])
+            pEdge = _build_edge(
+                pVertex_start,
+                pVertex_end,
+                int(aEdgeID_in[j]),
+                f"center=({float(dLongitude_center_in):.6f}, {float(dLatitude_center_in):.6f})",
+            )
+            if pEdge is None:
+                return None
             aEdge.append(pEdge)
 
         pMpas = pympas(dLongitude_center_in, dLatitude_center_in, aEdge, aVertex)
@@ -130,10 +164,18 @@ def convert_gcs_attributes_to_meshcell(
         pVertex.lVertexID = int(aVertexID_in[i])
         aVertex.append(pVertex)
 
-    aEdge = [pyedge(aVertex[i], aVertex[(i + 1) % npoint]) for i in range(npoint)]
-    for i, edge in enumerate(aEdge):
-        if i < len(aEdgeID_in):
-            edge.lEdgeID = int(aEdgeID_in[i])
+    aEdge = []
+    for i in range(npoint):
+        edge_id = int(aEdgeID_in[i]) if i < len(aEdgeID_in) else None
+        edge = _build_edge(
+            aVertex[i],
+            aVertex[(i + 1) % npoint],
+            edge_id,
+            f"center=({float(dLongitude_center_in):.6f}, {float(dLatitude_center_in):.6f})",
+        )
+        if edge is None:
+            return None
+        aEdge.append(edge)
 
     if mesh_type_id == 1:
         return pyhexagon(dLongitude_center_in, dLatitude_center_in, aEdge, aVertex)
@@ -199,8 +241,14 @@ def convert_pcs_attributes_to_meshcell(
             pVertex_start = aVertex[j]
             pVertex_end = aVertex[(j + 1) % npoint]
 
-        pEdge = pyedge(pVertex_start, pVertex_end)
-        pEdge.lEdgeID = int(aEdgeID_in[j])
+        pEdge = _build_edge(
+            pVertex_start,
+            pVertex_end,
+            int(aEdgeID_in[j]),
+            "pcs",
+        )
+        if pEdge is None:
+            return None
         aEdge.append(pEdge)
 
     mesh_type_id = (

@@ -128,3 +128,43 @@ def test_convert_gcs_attributes_to_meshcell_legacy_5_arg():
     assert cell is not None
     assert cell.nVertex == 4
     assert cell.nEdge == 4
+
+
+def test_convert_gcs_attributes_to_meshcell_zero_length_edge_returns_none_and_logs(
+    caplog,
+):
+    coords = np.array(
+        [
+            [100.0, 35.0],
+            [100.0, 35.0],  # duplicate coordinates causing a zero-length edge
+            [100.5, 36.0],
+        ]
+    )
+    vertex_ids = np.array([1, 2, 3])
+    edge_ids = np.array([10, 20, 30])
+    vertex_on_edge = np.array(
+        [
+            [1, 2],
+            [2, 3],
+            [3, 1],
+        ]
+    )
+
+    with caplog.at_level("WARNING"):
+        cell = convert_gcs_attributes_to_meshcell(
+            4,
+            100.17,
+            35.33,
+            coords,
+            vertex_ids,
+            edge_ids,
+            vertex_on_edge,
+        )
+
+    assert cell is None
+    assert any(
+        record.levelname == "WARNING"
+        and "zero-length edge" in record.message
+        and "10" in record.message
+        for record in caplog.records
+    )

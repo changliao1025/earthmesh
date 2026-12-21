@@ -1,4 +1,5 @@
 import importlib.util
+import logging
 import math
 import os
 
@@ -17,6 +18,7 @@ from pyearthmesh.utility.potentiometric.calculate_potentiometric import (
 )
 
 gdal.UseExceptions()
+logger = logging.getLogger(__name__)
 
 
 def create_mpas_mesh(
@@ -356,6 +358,7 @@ def create_mpas_mesh(
     aMpas = list()
     aMpas_dict = dict()
     lCellIndex = 0
+    n_skipped = 0
 
     aLongitudeCell_180 = convert_360_to_180(aLongitudeCell)
     aLongitudeVertex_180 = convert_360_to_180(aLongitudeVertex)
@@ -376,14 +379,28 @@ def create_mpas_mesh(
         dummy0 = np.where(aVertexOnCellIndex > 0)
         aVertexIndex = aVertexOnCellIndex[dummy0]
         if len(aVertexIndex) != len(set(aVertexIndex)):
-            print("Duplicates found in aVertexIndex")
+            logger.warning(
+                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
+                "duplicates found in aVertexIndex",
+                lCellID,
+                i,
+                dLongitude_center,
+                dLatitude_center,
+            )
             iFlag_success = 0
             return iFlag_success, aList
 
         dummy1 = np.where(aEdgesOnCellIndex > 0)
         aEdgeIndex = aEdgesOnCellIndex[dummy1]
         if len(aEdgeIndex) != len(set(aEdgeIndex)):
-            print("Duplicates found in aEdgeIndex")
+            logger.warning(
+                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
+                "duplicates found in aEdgeIndex",
+                lCellID,
+                i,
+                dLongitude_center,
+                dLatitude_center,
+            )
             iFlag_success = 0
             return iFlag_success, aList
 
@@ -395,17 +412,36 @@ def create_mpas_mesh(
         if len(aVertexIndex) == len(aEdgeIndex) and len(aEdgeIndex) == len(
             aVertexIndexOnEdge
         ):
-            pmpas = convert_gcs_attributes_to_meshcell(
-                4,
-                dLongitude_center,
-                dLatitude_center,
-                aCoords_gcs,
-                aVertexIndex,
-                aEdgeIndex,
-                aVertexIndexOnEdge,
-            )
+            try:
+                pmpas = convert_gcs_attributes_to_meshcell(
+                    4,
+                    dLongitude_center,
+                    dLatitude_center,
+                    aCoords_gcs,
+                    aVertexIndex,
+                    aEdgeIndex,
+                    aVertexIndexOnEdge,
+                )
+            except ValueError as exc:
+                logger.warning(
+                    "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): %s",
+                    lCellID,
+                    i,
+                    dLongitude_center,
+                    dLatitude_center,
+                    exc,
+                )
+                iFlag_success = 0
+                return iFlag_success, aList
             if pmpas is None:
-                print("Warning: pmpas is None")
+                logger.warning(
+                    "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
+                    "failed to construct mesh cell",
+                    lCellID,
+                    i,
+                    dLongitude_center,
+                    dLatitude_center,
+                )
                 iFlag_success = 0
                 return iFlag_success, aList
             pmpas.dArea = dArea
@@ -444,10 +480,13 @@ def create_mpas_mesh(
             aList.append(pmpas)
             return iFlag_success, aList
         else:
-            print(
-                "Warning: len(aVertexIndex) != len(aVertexIndexOnEdge)",
-                "cellID:",
+            logger.warning(
+                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
+                "len(aVertexIndex) != len(aVertexIndexOnEdge)",
                 lCellID,
+                i,
+                dLongitude_center,
+                dLatitude_center,
             )
             # we will not add this cell if something is wrong
             iFlag_success = 0
@@ -536,19 +575,21 @@ def create_mpas_mesh(
                 if iFlag_success == 1:
                     aMpas_dict[lCellID] = lCellIndex
                     lCellIndex = lCellIndex + 1
-                # save mesh cell
-                if iFlag_save_mesh == 1:
-                    pPolygon.FlattenTo2D()
-                    pFeature.SetGeometry(pPolygon)
-                    pFeature.SetField("cellid", int(lCellID))
-                    pFeature.SetField("longitude", dLongitude_center)
-                    pFeature.SetField("latitude", dLatitude_center)
-                    pFeature.SetField("area", dArea)
-                    if iFlag_use_mesh_dem == 1:
-                        pFeature.SetField("elevation_mean", dElevation_mean)
-                        pFeature.SetField("elevation_profile0", dElevation_profile0)
+                    # save mesh cell
+                    if iFlag_save_mesh == 1:
+                        pPolygon.FlattenTo2D()
+                        pFeature.SetGeometry(pPolygon)
+                        pFeature.SetField("cellid", int(lCellID))
+                        pFeature.SetField("longitude", dLongitude_center)
+                        pFeature.SetField("latitude", dLatitude_center)
+                        pFeature.SetField("area", dArea)
+                        if iFlag_use_mesh_dem == 1:
+                            pFeature.SetField("elevation_mean", dElevation_mean)
+                            pFeature.SetField("elevation_profile0", dElevation_profile0)
 
-                    pLayer.CreateFeature(pFeature)
+                        pLayer.CreateFeature(pFeature)
+                else:
+                    n_skipped += 1
     else:
         if iFlag_arctic == 1:  # for arctic only
             for i in range(ncell):
@@ -628,19 +669,23 @@ def create_mpas_mesh(
                     if iFlag_success == 1:
                         aMpas_dict[lCellID] = lCellIndex
                         lCellIndex = lCellIndex + 1
-                    # save mesh cell
-                    if iFlag_save_mesh == 1:
-                        pPolygon.FlattenTo2D()
-                        pFeature.SetGeometry(pPolygon)
-                        pFeature.SetField("cellid", int(lCellID))
-                        pFeature.SetField("longitude", dLongitude_center)
-                        pFeature.SetField("latitude", dLatitude_center)
-                        pFeature.SetField("area", dArea)
-                        if iFlag_use_mesh_dem == 1:
-                            pFeature.SetField("elevation_mean", dElevation_mean)
-                            pFeature.SetField("elevation_profile0", dElevation_profile0)
+                        # save mesh cell
+                        if iFlag_save_mesh == 1:
+                            pPolygon.FlattenTo2D()
+                            pFeature.SetGeometry(pPolygon)
+                            pFeature.SetField("cellid", int(lCellID))
+                            pFeature.SetField("longitude", dLongitude_center)
+                            pFeature.SetField("latitude", dLatitude_center)
+                            pFeature.SetField("area", dArea)
+                            if iFlag_use_mesh_dem == 1:
+                                pFeature.SetField("elevation_mean", dElevation_mean)
+                                pFeature.SetField(
+                                    "elevation_profile0", dElevation_profile0
+                                )
 
-                        pLayer.CreateFeature(pFeature)
+                            pLayer.CreateFeature(pFeature)
+                    else:
+                        n_skipped += 1
             pass
         else:
             for i in range(ncell):
@@ -784,21 +829,25 @@ def create_mpas_mesh(
                     if iFlag_success == 1:
                         aMpas_dict[lCellID] = lCellIndex
                         lCellIndex = lCellIndex + 1
-                    # save mesh cell
-                    if iFlag_save_mesh == 1:
-                        pPolygon.FlattenTo2D()
-                        dLongitude_center = float(aLongitudeCell_180[i])
-                        dLatitude_center = float(aLatitudeCell[i])
-                        pFeature.SetGeometry(pPolygon)
-                        pFeature.SetField("cellid", int(lCellID))
-                        pFeature.SetField("longitude", dLongitude_center)
-                        pFeature.SetField("latitude", dLatitude_center)
-                        pFeature.SetField("area", dArea)
-                        if iFlag_use_mesh_dem == 1:
-                            pFeature.SetField("elevation_mean", dElevation_mean)
-                            pFeature.SetField("elevation_profile0", dElevation_profile0)
+                        # save mesh cell
+                        if iFlag_save_mesh == 1:
+                            pPolygon.FlattenTo2D()
+                            dLongitude_center = float(aLongitudeCell_180[i])
+                            dLatitude_center = float(aLatitudeCell[i])
+                            pFeature.SetGeometry(pPolygon)
+                            pFeature.SetField("cellid", int(lCellID))
+                            pFeature.SetField("longitude", dLongitude_center)
+                            pFeature.SetField("latitude", dLatitude_center)
+                            pFeature.SetField("area", dArea)
+                            if iFlag_use_mesh_dem == 1:
+                                pFeature.SetField("elevation_mean", dElevation_mean)
+                                pFeature.SetField(
+                                    "elevation_profile0", dElevation_profile0
+                                )
 
-                        pLayer.CreateFeature(pFeature)
+                            pLayer.CreateFeature(pFeature)
+                    else:
+                        n_skipped += 1
 
     # close the dataset
     if iFlag_save_mesh == 1:
@@ -838,5 +887,11 @@ def create_mpas_mesh(
             pCell.nNeighbor_land = len(aNeighbor_land_update)
             pCell.nNeighbor_ocean = pCell.nVertex - pCell.nNeighbor_land
             aMpas_out.append(pCell)
+
+    if n_skipped > 0:
+        logger.warning(
+            "Skipped %d invalid MPAS cell(s) during mesh creation",
+            n_skipped,
+        )
 
     return aMpas_out
