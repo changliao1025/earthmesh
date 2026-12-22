@@ -235,6 +235,10 @@ class BaseWorkflow(ABC):
         native_config["sFilename_boundary"] = boundary_file or None
         native_config["iFlag_mesh_boundary"] = i_flag_mesh_boundary
 
+        land_ocean_mask = paths.get("naturalearth_land")
+        if land_ocean_mask:
+            native_config["sFilename_land_ocean_mask"] = land_ocean_mask
+
         if "global" in flags:
             native_config["iFlag_global"] = 1 if flags["global"] else 0
         else:

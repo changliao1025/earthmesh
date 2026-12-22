@@ -101,6 +101,7 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "watershed_boundary_raster": "",
         "lake_boundary_vector": "",
         "lake_boundary_raster": "",
+        "naturalearth_land": "",
         "output_mesh": "",
     },
     "region": {

@@ -699,3 +699,44 @@ def test_unified_config_api_and_roots(tmp_path):
 
     with pytest.raises(ValueError):
         create_configuration(tmp_path / "bad.json")
+
+
+def test_naturalearth_land_maps_to_land_ocean_mask(tmp_path):
+    from pyearthmesh.config import compile_workflow, load_workflow_config
+
+    yaml_file = tmp_path / "workflow_config.yaml"
+    yaml_file.write_text(
+        "\n".join(
+            [
+                "workflow:",
+                "  mesh_type: latlon",
+                "resolutions:",
+                "  degree: 1.0",
+                "paths:",
+                "  naturalearth_land:",
+                "    Darwin: /Users/test/land_ocean_mask_naturalearth.parquet",
+                "    Linux: /public/home/test/naturalearth_land.geojson",
+                "    Windows: D:/data/naturalearth_land.geojson",
+                "    default: ./data/naturalearth_land.geojson",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_workflow_config(yaml_file)
+    assert loaded["paths"]["naturalearth_land"].endswith(
+        ("land_ocean_mask_naturalearth.parquet", "naturalearth_land.geojson")
+    )
+
+    compiled_latlon = compile_workflow(loaded)
+    assert (
+        compiled_latlon["sFilename_land_ocean_mask"]
+        == loaded["paths"]["naturalearth_land"]
+    )
+
+    loaded["workflow"]["mesh_type"] = "mpas"
+    compiled_mpas = compile_workflow(loaded)
+    assert (
+        compiled_mpas["sFilename_land_ocean_mask"]
+        == loaded["paths"]["naturalearth_land"]
+    )
