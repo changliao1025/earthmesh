@@ -329,22 +329,6 @@ def check_mesh_parameters(
         except ValueError as exc:
             errors.append(str(exc))
 
-    # Derive intermediate boundary GeoJSON paths when sWorkspace_output is known
-    workspace_output = _extract_param(case_or_config, "sWorkspace_output")
-    if workspace_output:
-        if not _extract_param(case_or_config, "sFilename_mesh_boundary_geojson"):
-            _set_param(
-                case_or_config,
-                "sFilename_mesh_boundary_geojson",
-                os.path.join(str(workspace_output), "mesh_boundary.geojson"),
-            )
-        if not _extract_param(case_or_config, "sFilename_coastline_boundary_geojson"):
-            _set_param(
-                case_or_config,
-                "sFilename_coastline_boundary_geojson",
-                os.path.join(str(workspace_output), "coastline_boundary.geojson"),
-            )
-
     # Fallback alias for MPAS netCDF mesh path
     if not _extract_param(case_or_config, "sFilename_mpas_mesh_netcdf"):
         legacy_nc = _extract_param(case_or_config, "sFilename_mesh_netcdf")
@@ -384,9 +368,9 @@ def check_mesh_parameters(
     )
     pBoundary_wkt = _extract_param(case_or_config, "pBoundary_wkt")
     sFilename_mesh_boundary = (
-        _extract_param(case_or_config, "sFilename_mesh_boundary_geojson")
-        or _extract_param(case_or_config, "sFilename_mesh_boundary")
+        _extract_param(case_or_config, "sFilename_mesh_boundary")
         or _extract_param(case_or_config, "sFilename_boundary")
+        or _extract_param(case_or_config, "sFilename_mesh_boundary_geojson")
     )
 
     raw_land_ocean_mask = _extract_param(case_or_config, "iFlag_land_ocean_mask", None)
@@ -409,10 +393,27 @@ def check_mesh_parameters(
     )
     iFlag_run_jigsaw = int(bool(_extract_param(case_or_config, "iFlag_run_jigsaw", 0)))
     sFilename_coastline = (
-        _extract_param(case_or_config, "sFilename_coastline_boundary_geojson")
+        _extract_param(case_or_config, "sFilename_coastline_boundary")
         or _extract_param(case_or_config, "sFilename_land_ocean_mask")
-        or _extract_param(case_or_config, "sFilename_coastline_boundary")
+        or _extract_param(case_or_config, "sFilename_coastline_boundary_geojson")
     )
+
+    # Derive intermediate boundary GeoJSON paths AFTER reading input paths
+    # so auto-derived output paths never shadow user inputs or trigger false warnings.
+    workspace_output = _extract_param(case_or_config, "sWorkspace_output")
+    if workspace_output:
+        if not _extract_param(case_or_config, "sFilename_mesh_boundary_geojson"):
+            _set_param(
+                case_or_config,
+                "sFilename_mesh_boundary_geojson",
+                os.path.join(str(workspace_output), "mesh_boundary.geojson"),
+            )
+        if not _extract_param(case_or_config, "sFilename_coastline_boundary_geojson"):
+            _set_param(
+                case_or_config,
+                "sFilename_coastline_boundary_geojson",
+                os.path.join(str(workspace_output), "coastline_boundary.geojson"),
+            )
 
     if raw_land_ocean_mask is None:
         iFlag_land_ocean_mask = (
@@ -451,7 +452,22 @@ def check_mesh_parameters(
                         else "The land ocean mask coastal boundary file does not exist!"
                     )
             else:
-                if coastline_missing:
+                aConfig_preprocessing = _extract_param(
+                    case_or_config, "aConfig_preprocessing"
+                )
+                naturalearth_land = (
+                    aConfig_preprocessing.get("naturalearth_land")
+                    if isinstance(aConfig_preprocessing, dict)
+                    else None
+                )
+                has_local_naturalearth = bool(
+                    naturalearth_land and os.path.isfile(naturalearth_land)
+                )
+                if naturalearth_land and not has_local_naturalearth:
+                    errors.append(
+                        f"The naturalearth_land file does not exist: {naturalearth_land}"
+                    )
+                if coastline_missing and not has_local_naturalearth:
                     reason = (
                         f"does not exist: {sFilename_coastline}"
                         if sFilename_coastline
@@ -467,15 +483,6 @@ def check_mesh_parameters(
                         warnings.append(
                             f"sFilename_coastline_boundary {reason}; "
                             "preprocessing will download from Natural Earth by default."
-                        )
-                aConfig_preprocessing = _extract_param(
-                    case_or_config, "aConfig_preprocessing"
-                )
-                if isinstance(aConfig_preprocessing, dict):
-                    naturalearth_land = aConfig_preprocessing.get("naturalearth_land")
-                    if naturalearth_land and not os.path.isfile(naturalearth_land):
-                        errors.append(
-                            f"The naturalearth_land file does not exist: {naturalearth_land}"
                         )
 
     if iFlag_run_jigsaw == 1:
