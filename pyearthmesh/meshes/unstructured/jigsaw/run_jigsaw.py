@@ -564,10 +564,13 @@ def run_jigsaw(
             sFilename_river_network_raster = aConfig_in[
                 "sFilename_river_network_raster"
             ]
-            if not os.path.exists(sFilename_river_network_raster):
-                pass
-            else:
-                dummy = gdal_read_raster_file(sFilename_river_network_raster)
+            if not sFilename_river_network_raster or not os.path.exists(
+                sFilename_river_network_raster
+            ):
+                raise FileNotFoundError(
+                    f"River network raster does not exist: {sFilename_river_network_raster}"
+                )
+            dummy = gdal_read_raster_file(sFilename_river_network_raster)
             aData_river_network = dummy["dataOut"]
             dOriginX = dummy["originX"]
             dOriginY = dummy["originY"]
@@ -593,15 +596,15 @@ def run_jigsaw(
             if iFlag_spac_coastline:
                 sFilename_coastline_raster = aConfig_in["sFilename_coastline_raster"]
                 # check if it exists
-                if not os.path.exists(sFilename_coastline_raster):
-                    print("The file does not exist")
-                    print("The vector file will be converted to raster file")
-                else:
-                    # check spatial reference, reproject if needed
-                    # sProjection =
-                    dummy = gdal_read_raster_file(
-                        sFilename_coastline_raster
-                    )  # 1km, 30/3600.0
+                if not sFilename_coastline_raster or not os.path.exists(
+                    sFilename_coastline_raster
+                ):
+                    raise FileNotFoundError(
+                        f"Coastline raster does not exist: {sFilename_coastline_raster}"
+                    )
+                dummy = gdal_read_raster_file(
+                    sFilename_coastline_raster
+                )  # 1km, 30/3600.0
                 aLand_ocean_mask = dummy["dataOut"]
                 dOriginX = dummy["originX"]
                 dOriginY = dummy["originY"]
@@ -623,15 +626,15 @@ def run_jigsaw(
             if iFlag_spac_coastline:
                 sFilename_coastline_raster = aConfig_in["sFilename_coastline_raster"]
                 # check if it exists
-                if not os.path.exists(sFilename_coastline_raster):
-                    print("The file does not exist")
-                    print("The vector file will be converted to raster file")
-                else:
-                    # check spatial reference, reproject if needed
-                    # sProjection =
-                    dummy = gdal_read_raster_file(
-                        sFilename_coastline_raster
-                    )  # 1km, 30/3600.0
+                if not sFilename_coastline_raster or not os.path.exists(
+                    sFilename_coastline_raster
+                ):
+                    raise FileNotFoundError(
+                        f"Coastline raster does not exist: {sFilename_coastline_raster}"
+                    )
+                dummy = gdal_read_raster_file(
+                    sFilename_coastline_raster
+                )  # 1km, 30/3600.0
                 aLand_ocean_mask = dummy["dataOut"]
                 dOriginX = dummy["originX"]
                 dOriginY = dummy["originY"]
@@ -672,15 +675,15 @@ def run_jigsaw(
             if iFlag_spac_coastline:
                 sFilename_coastline_raster = aConfig_in["sFilename_coastline_raster"]
                 # check if it exists
-                if not os.path.exists(sFilename_coastline_raster):
-                    print("The file does not exist")
-                    print("The vector file will be converted to raster file")
-                else:
-                    # check spatial reference, reproject if needed
-                    # sProjection =
-                    dummy = gdal_read_raster_file(
-                        sFilename_coastline_raster
-                    )  # 1km, 30/3600.0
+                if not sFilename_coastline_raster or not os.path.exists(
+                    sFilename_coastline_raster
+                ):
+                    raise FileNotFoundError(
+                        f"Coastline raster does not exist: {sFilename_coastline_raster}"
+                    )
+                dummy = gdal_read_raster_file(
+                    sFilename_coastline_raster
+                )  # 1km, 30/3600.0
                 aLand_ocean_mask = dummy["dataOut"]
                 dOriginX = dummy["originX"]
                 dOriginY = dummy["originY"]
