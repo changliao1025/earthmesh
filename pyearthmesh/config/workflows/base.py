@@ -195,8 +195,6 @@ class BaseWorkflow(ABC):
             or paths.get("boundary_file")
             or paths.get("boundary_vector")
             or region.get("boundary_file")
-            or paths.get("region_geometry")
-            or region.get("geometry")
         )
         wkt = region.get("wkt")
 
@@ -236,8 +234,17 @@ class BaseWorkflow(ABC):
         native_config["iFlag_mesh_boundary"] = i_flag_mesh_boundary
 
         land_ocean_mask = paths.get("naturalearth_land")
-        if land_ocean_mask:
-            native_config["sFilename_land_ocean_mask"] = land_ocean_mask
+        region_geometry = paths.get("region_geometry")
+        if land_ocean_mask or region_geometry:
+            prep_cfg = dict(native_config.get("aConfig_preprocessing") or {})
+            if land_ocean_mask:
+                prep_cfg["naturalearth_land"] = land_ocean_mask
+                native_config.setdefault(
+                    "sFilename_coastline_boundary", land_ocean_mask
+                )
+            if region_geometry:
+                prep_cfg["region_geometry"] = region_geometry
+            native_config["aConfig_preprocessing"] = prep_cfg
 
         if "global" in flags:
             native_config["iFlag_global"] = 1 if flags["global"] else 0
@@ -347,7 +354,7 @@ class BaseWorkflow(ABC):
             },
             "features": {
                 **(self.features or {}),
-                "coastline": self.workflow.get("process_coastline", False),
+                "coastline": self.workflow.get("preprocess_coastline", False),
                 "simplify_hydrosheds_river_network": self.workflow.get(
                     "simplify_hydrosheds_river_network", False
                 ),

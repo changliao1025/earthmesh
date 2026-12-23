@@ -730,13 +730,21 @@ def test_naturalearth_land_maps_to_land_ocean_mask(tmp_path):
 
     compiled_latlon = compile_workflow(loaded)
     assert (
-        compiled_latlon["sFilename_land_ocean_mask"]
+        compiled_latlon["aConfig_preprocessing"]["naturalearth_land"]
+        == loaded["paths"]["naturalearth_land"]
+    )
+    assert (
+        compiled_latlon["sFilename_coastline_boundary"]
         == loaded["paths"]["naturalearth_land"]
     )
 
     loaded["workflow"]["mesh_type"] = "mpas"
     compiled_mpas = compile_workflow(loaded)
     assert (
-        compiled_mpas["sFilename_land_ocean_mask"]
+        compiled_mpas["aConfig_preprocessing"]["naturalearth_land"]
+        == loaded["paths"]["naturalearth_land"]
+    )
+    assert (
+        compiled_mpas["sFilename_coastline_boundary"]
         == loaded["paths"]["naturalearth_land"]
     )

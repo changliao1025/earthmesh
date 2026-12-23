@@ -44,6 +44,38 @@ def join_project_path(*args: str) -> Path:
 # normalises the run date.
 # ==============================================================================
 
+DEFAULT_MESH_CONFIG: dict[str, Any] = {
+    "iFlag_use_mesh_dem": 0,
+    "iFlag_save_mesh": 1,
+    "iFlag_create_mesh": 1,
+    "iFlag_global": 0,
+    "iFlag_rotation": 0,
+    "iFlag_run_jigsaw": 0,
+    "iFlag_run_dggrid": 0,
+    "iFlag_preprocess_coastline": 1,
+    "iFlag_fill_hole": 0,
+    "iFlag_user_provided_binary": 0,
+    "iResolution_index": 10,
+    "sDggrid_type": "ISEA3H",
+    "dResolution_degree": 0.5,
+    "dResolution_meter": 50000.0,
+    "dLongitude_left": -180.0,
+    "dLongitude_right": 180.0,
+    "dLatitude_bot": -90.0,
+    "dLatitude_top": 90.0,
+    "sMesh_type": "hexagon",
+    "sFilename_mesh_info": "mesh_info.json",
+    "sFilename_spatial_reference": "",
+    "sFilename_dem": "",
+    "sFilename_mesh_netcdf": "",
+    "sFilename_mpas_mesh_netcdf": "",
+    "sFilename_jigsaw_mesh_netcdf": "",
+    "sFilename_mesh_boundary": "",
+    "sFilename_coastline_boundary": "",
+    "sFilename_jigsaw_configuration": "",
+    "sFilename_dggrid": "",
+}
+
 DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
     "workflow": {
         "date": None,
@@ -51,7 +83,7 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "case_index": 1,
         "model": "jigsaw",
         "simplify_hydrosheds_river_network": False,
-        "process_coastline": False,
+        "preprocess_coastline": False,
         "debug": True,
         "largest_outlets": 10,
         "run_on_hpc": False,
@@ -486,7 +518,7 @@ def _workflow_spec_from_config(config: dict[str, Any], mesh_type: str) -> Workfl
             "features": {
                 **(config.get("features", {}) or {}),
                 "jigsaw": config.get("jigsaw", {}) or {},
-                "coastline": workflow.get("process_coastline", False),
+                "coastline": workflow.get("preprocess_coastline", False),
                 "simplify_hydrosheds_river_network": workflow.get(
                     "simplify_hydrosheds_river_network", False
                 ),

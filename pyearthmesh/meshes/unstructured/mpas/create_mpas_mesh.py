@@ -227,12 +227,14 @@ def create_mpas_mesh(
                 pass
             else:
                 print("JIGSAW mesh file does not exist!")
-        pass
+        if sFilename_mpas_mesh_netcdf_in and os.path.exists(
+            sFilename_mpas_mesh_netcdf_in
+        ):
+            print("Reuse MPAS mesh file for mesh generation directly!")
 
-    if os.path.exists(sFilename_mpas_mesh_netcdf_in):
-        print("Reuse MPAS mesh file for mesh generation directly!")
-        pass
-    else:
+    if not sFilename_mpas_mesh_netcdf_in or not os.path.exists(
+        sFilename_mpas_mesh_netcdf_in
+    ):
         print("Mesh file does not exist!")
         return
 

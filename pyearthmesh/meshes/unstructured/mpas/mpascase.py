@@ -62,8 +62,14 @@ class mpascase(BaseCase):
         else:
             self.sFilename_jigsaw_mesh_netcdf = None
 
-        if "sFilename_land_ocean_mask" in aConfig_in:
+        if "sFilename_coastline_boundary" in aConfig_in:
+            self.sFilename_land_ocean_mask = aConfig_in["sFilename_coastline_boundary"]
+        elif "sFilename_land_ocean_mask" in aConfig_in:
             self.sFilename_land_ocean_mask = aConfig_in["sFilename_land_ocean_mask"]
+        if self.sFilename_land_ocean_mask:
+            self.config.setdefault(
+                "sFilename_coastline_boundary", self.sFilename_land_ocean_mask
+            )
 
         if "sFilename_mesh_boundary" in aConfig_in:
             self.sFilename_mesh_boundary = aConfig_in["sFilename_mesh_boundary"]
@@ -224,13 +230,20 @@ class mpascase(BaseCase):
         return
 
     def setup(self):
-        """Prepare the MPAS workspace directories.
+        """Prepare the MPAS workspace directories, validate parameters, and preprocess boundaries.
 
         Creates the required output directory and, when JIGSAW mesh generation
         is enabled, the standard JIGSAW subdirectories (tmp, out) inside
         self.sWorkspace_output so that run_jigsaw can write its intermediate
-        and output files.
+        and output files. Runs ``check_mesh_parameters``, optional coastline
+        preprocessing, and boundary vector conversion before mesh generation.
         """
+        from pyearthmesh.meshes.generate_mesh import check_mesh_parameters
+        from pyearthmesh.meshes.preprocess_boundaries import (
+            preprocess_mesh_boundaries,
+            preprocess_mesh_coastline,
+        )
+
         # Ensure the main output directory exists
         Path(self.sWorkspace_output).mkdir(parents=True, exist_ok=True)
 
@@ -240,6 +253,69 @@ class mpascase(BaseCase):
                 Path(os.path.join(self.sWorkspace_output, subdir)).mkdir(
                     parents=True, exist_ok=True
                 )
+
+        # Sync key case attributes into self.config before validation
+        self.config["sMesh_type"] = "mpas"
+        self.config["iFlag_global"] = self.iFlag_global
+        self.config["iFlag_mesh_boundary"] = self.iFlag_mesh_boundary
+        self.config["iFlag_land_ocean_mask"] = self.iFlag_land_ocean_mask
+        self.config["iFlag_run_jigsaw"] = self.iFlag_run_jigsaw
+        self.config["sFilename_mesh_boundary"] = self.sFilename_mesh_boundary
+        if self.sFilename_land_ocean_mask:
+            self.config.setdefault(
+                "sFilename_coastline_boundary", self.sFilename_land_ocean_mask
+            )
+        if self.iFlag_run_jigsaw == 1 and isinstance(
+            getattr(self, "aConfig_jigsaw", None), dict
+        ):
+            self.config["aConfig_jigsaw"] = self.aConfig_jigsaw
+
+        mesh_boundary_geojson = self.config.setdefault(
+            "sFilename_mesh_boundary_geojson",
+            os.path.join(self.sWorkspace_output, "mesh_boundary.geojson"),
+        )
+        coastline_boundary_geojson = self.config.setdefault(
+            "sFilename_coastline_boundary_geojson",
+            os.path.join(self.sWorkspace_output, "coastline_boundary.geojson"),
+        )
+
+        check_mesh_parameters(self.config, strict=False)
+
+        if (
+            self.iFlag_land_ocean_mask == 1
+            and int(bool(self.config.get("iFlag_preprocess_coastline", 1))) == 1
+        ):
+            river_vec = None
+            jigsaw_cfg = self.config.get("aConfig_jigsaw")
+            if isinstance(jigsaw_cfg, dict) and jigsaw_cfg.get(
+                "sFilename_river_network_vector"
+            ):
+                river_vec = [jigsaw_cfg["sFilename_river_network_vector"]]
+            result = preprocess_mesh_coastline(
+                mesh_config=self.config,
+                output_workspace=self.sWorkspace_output,
+                river_network_vector=river_vec,
+            )
+            if result.get("coastline_vector"):
+                self.sFilename_land_ocean_mask = result["coastline_vector"]
+
+        if self.iFlag_mesh_boundary == 1 or self.iFlag_land_ocean_mask == 1:
+            boundary_result = preprocess_mesh_boundaries(
+                mesh_config=self.config,
+                mesh_boundary_geojson=mesh_boundary_geojson,
+                coastline_boundary_geojson=coastline_boundary_geojson,
+                use_mesh_boundary=(self.iFlag_mesh_boundary == 1),
+            )
+            if boundary_result["dLongitude_mean"] is not None:
+                self.dLongitude_mean = boundary_result["dLongitude_mean"]
+                self.dLatitude_mean = boundary_result["dLatitude_mean"]
+            if self.iFlag_land_ocean_mask == 1 and os.path.isfile(
+                coastline_boundary_geojson
+            ):
+                self.sFilename_land_ocean_mask = coastline_boundary_geojson
+                self.config["sFilename_coastline_boundary"] = coastline_boundary_geojson
+
+        if self.iFlag_run_jigsaw == 1:
             print("MPAS/JIGSAW setup complete in: " + self.sWorkspace_output)
         else:
             print("MPAS setup complete in: " + self.sWorkspace_output)

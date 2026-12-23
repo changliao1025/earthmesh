@@ -7,6 +7,7 @@ workflow specifications.
 
 from pyearthmesh.config.config_manager import (
     DEFAULT_CONFIG,
+    DEFAULT_MESH_CONFIG,
     compile_workflow,
     create_configuration,
     create_workflow,
@@ -27,6 +28,7 @@ from pyearthmesh.config.workflows.base import (
 
 __all__ = [
     "DEFAULT_CONFIG",
+    "DEFAULT_MESH_CONFIG",
     "compile_workflow",
     "create_configuration",
     "create_workflow",

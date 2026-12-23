@@ -195,7 +195,7 @@ class TestCreateCoastlineBuffer(unittest.TestCase):
                 sFilename_out=output_file,
                 iFlag_antarctic_in=1,
                 iFlag_simplify_in=0,
-                sFilename_land_vector_in=str(custom_land),
+                sFilename_coastline_boundary_in=str(custom_land),
             )
 
         self.assertEqual(result, 3)
@@ -227,10 +227,10 @@ class TestCreateCoastlineBuffer(unittest.TestCase):
                     dThreshold_area_island=500.0,
                     dDistance_buffer_meter=2000.0,
                     sFilename_out=output_file,
-                    sFilename_land_vector_in=missing_land,
+                    sFilename_coastline_boundary_in=missing_land,
                 )
 
-    def test_prepare_coastline_vector_with_internal_ring_removal(self):
+    def test_preprocess_coastline_vector_with_internal_ring_removal(self):
         mock_ne = MagicMock()
         mock_remove = MagicMock()
         mock_remove_rings = MagicMock()
@@ -244,7 +244,7 @@ class TestCreateCoastlineBuffer(unittest.TestCase):
         )
 
         with patch.dict(sys.modules, modules):
-            result = coastline_mod.prepare_coastline_vector(
+            result = coastline_mod.preprocess_coastline_vector(
                 sWorkspace_output=str(self.workspace),
                 iFlag_antarctic_in=1,
                 dThreshold_area_island=1000.0,

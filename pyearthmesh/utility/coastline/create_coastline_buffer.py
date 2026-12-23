@@ -95,9 +95,9 @@ def simplify_vector_geometry(
     return sFilename_vector_out
 
 
-def prepare_coastline_vector(
+def preprocess_coastline_vector(
     sWorkspace_output: str,
-    sFilename_land_vector_in: Optional[str] = None,
+    sFilename_coastline_boundary_in: Optional[str] = None,
     sResolution_nature_earth_coastline_in: str = "110m",
     iFlag_antarctic_in: int = 0,
     dThreshold_area_island: float = 1000.0,
@@ -118,12 +118,12 @@ def prepare_coastline_vector(
 
     os.makedirs(sWorkspace_output, exist_ok=True)
 
-    if sFilename_land_vector_in:
-        if not os.path.exists(sFilename_land_vector_in):
+    if sFilename_coastline_boundary_in:
+        if not os.path.exists(sFilename_coastline_boundary_in):
             raise FileNotFoundError(
-                f"Land vector file not found: {sFilename_land_vector_in}"
+                f"Coastline boundary file not found: {sFilename_coastline_boundary_in}"
             )
-        sFilename_coastline = sFilename_land_vector_in
+        sFilename_coastline = sFilename_coastline_boundary_in
     else:
         from pyearth.toolbox.data.ocean.define_land_ocean_mask import (
             create_land_ocean_vector_mask_naturalearth,
@@ -183,7 +183,7 @@ def create_coastline_buffer(
     iFlag_simplify_coastline_in=0,
     dTolerance_simplify_in=0.001,
     iFlag_verbose_in=0,
-    sFilename_land_vector_in=None,
+    sFilename_coastline_boundary_in=None,
     iFlag_remove_internal_rings_in=0,
 ):
     """
@@ -211,9 +211,9 @@ def create_coastline_buffer(
         Tolerance in degrees for coastline simplification (default: 0.001)
     iFlag_verbose_in : int, optional
         Verbosity level (default: 0)
-    sFilename_land_vector_in : str, optional
-        Path to an existing land vector file to buffer instead of downloading
-        Natural Earth coastlines (default: None)
+    sFilename_coastline_boundary_in : str, optional
+        Path to an existing coastline/land polygon vector file to buffer instead
+        of downloading Natural Earth coastlines (default: None)
     iFlag_remove_internal_rings_in : int, optional
         Remove interior rings (inland lakes) from land polygons (default: 0)
 
@@ -237,9 +237,9 @@ def create_coastline_buffer(
         sWorkspace_output = os.getcwd()
     os.makedirs(sWorkspace_output, exist_ok=True)
 
-    sFilename_coastline = prepare_coastline_vector(
+    sFilename_coastline = preprocess_coastline_vector(
         sWorkspace_output=sWorkspace_output,
-        sFilename_land_vector_in=sFilename_land_vector_in,
+        sFilename_coastline_boundary_in=sFilename_coastline_boundary_in,
         sResolution_nature_earth_coastline_in=sResolution_nature_earth_coastline_in,
         iFlag_antarctic_in=iFlag_antarctic_in,
         dThreshold_area_island=dThreshold_area_island,

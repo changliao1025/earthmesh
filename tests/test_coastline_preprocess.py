@@ -81,7 +81,7 @@ class TestCoastlinePreprocess(unittest.TestCase):
         with (
             patch.dict(sys.modules, modules),
             patch(
-                "pyearthmesh.utility.coastline.preprocess.prepare_coastline_vector",
+                "pyearthmesh.utility.coastline.preprocess.preprocess_coastline_vector",
                 return_value=str(prepared_file),
             ) as mock_prepare,
             patch(
@@ -132,7 +132,7 @@ class TestCoastlinePreprocess(unittest.TestCase):
         with (
             patch.dict(sys.modules, modules),
             patch(
-                "pyearthmesh.utility.coastline.preprocess.prepare_coastline_vector"
+                "pyearthmesh.utility.coastline.preprocess.preprocess_coastline_vector"
             ) as mock_prepare,
         ):
             result = preprocess_coastline_and_land_ocean_mask(
@@ -155,7 +155,7 @@ class TestCoastlinePreprocess(unittest.TestCase):
         with (
             patch.dict(sys.modules, modules),
             patch(
-                "pyearthmesh.utility.coastline.preprocess.prepare_coastline_vector",
+                "pyearthmesh.utility.coastline.preprocess.preprocess_coastline_vector",
                 return_value=str(prepared_file),
             ),
             patch(

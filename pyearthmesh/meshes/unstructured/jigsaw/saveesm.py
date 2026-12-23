@@ -258,13 +258,17 @@ def _land_mask_from_geojson(
         # save the feature collection to a geojson file
         fcLandCoverage.to_geojson(sFilename_geojson_out)
     else:
-        # copy the input file sFilename_land_ocean_mask_in to the output file
-        # check if the file exists
-        if os.path.isfile(sFilename_land_ocean_mask_in):
-            shutil.copy(sFilename_land_ocean_mask_in, sFilename_geojson_out)
-        else:
-            print("Error: input file does not exist:", sFilename_land_ocean_mask_in)
-            return
+        if not os.path.isfile(sFilename_land_ocean_mask_in):
+            raise FileNotFoundError(
+                f"Land-ocean mask input file does not exist: {sFilename_land_ocean_mask_in}"
+            )
+        ext = os.path.splitext(sFilename_land_ocean_mask_in)[1].lower()
+        if ext not in (".geojson", ".json"):
+            raise ValueError(
+                f"Expected GeoJSON land-ocean mask in saveesm (prepared by "
+                f"preprocess_mesh_boundaries), got: {sFilename_land_ocean_mask_in}"
+            )
+        shutil.copy(sFilename_land_ocean_mask_in, sFilename_geojson_out)
     # these defaults may have been updated from config options -- pass them
     # along to the subprocess
     netcdf_format = mpas_tools.io.default_format

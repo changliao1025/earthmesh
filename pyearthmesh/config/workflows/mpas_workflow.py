@@ -30,7 +30,7 @@ class MPASWorkflow(BaseWorkflow):
                 "case_index": 1,
                 "model": "jigsaw",
                 "simplify_hydrosheds_river_network": False,
-                "process_coastline": False,
+                "preprocess_coastline": False,
                 "debug": True,
                 "largest_outlets": 10,
                 "run_on_hpc": False,

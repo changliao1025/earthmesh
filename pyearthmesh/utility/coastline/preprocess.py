@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from pyearthmesh.utility.coastline.create_coastline_buffer import (
-    prepare_coastline_vector,
+    preprocess_coastline_vector,
 )
 from pyearthmesh.utility.coastline.extend_land_mask_to_rivers import (
     extend_land_mask_to_rivers,
@@ -39,7 +39,7 @@ def preprocess_coastline_and_land_ocean_mask(
     coastline_km: float | None = None,
     island_area_multiplier: float = 10.0,
     naturalearth_resolution: str = "110m",
-    land_vector_in: str | None = None,
+    sFilename_coastline_boundary: str | None = None,
     river_network_vector: Sequence[str] | str | None = None,
     region_geometry: str | None = None,
     remove_internal_rings: bool = True,
@@ -67,8 +67,8 @@ def preprocess_coastline_and_land_ocean_mask(
         Multiplier applied to ``ocean_km**2`` (in m^2) for small-island removal.
     naturalearth_resolution : str, default="110m"
         Natural Earth coastline resolution (``"110m"``, ``"50m"``, or ``"10m"``).
-    land_vector_in : str | None, default=None
-        Optional existing land polygon vector path (skips Natural Earth download).
+    sFilename_coastline_boundary : str | None, default=None
+        Optional existing coastline/land polygon vector path (skips Natural Earth download).
     river_network_vector : Sequence[str] | str | None, default=None
         Optional river flowline vector file(s) used to extend the land mask
         across coastal river mouths via :func:`extend_land_mask_to_rivers`.
@@ -145,9 +145,19 @@ def preprocess_coastline_and_land_ocean_mask(
             "ncolumn_space": ncolumn_space,
         }
 
-    sFilename_vector_coastline = prepare_coastline_vector(
+    coastline_input = sFilename_coastline_boundary or None
+    if coastline_input and not os.path.exists(coastline_input):
+        logger.warning(
+            "sFilename_coastline_boundary does not exist (%s); "
+            "downloading from Natural Earth (%s) by default.",
+            coastline_input,
+            naturalearth_resolution,
+        )
+        coastline_input = None
+
+    sFilename_vector_coastline = preprocess_coastline_vector(
         sWorkspace_output=sWorkspace_coastline_output,
-        sFilename_land_vector_in=land_vector_in or None,
+        sFilename_coastline_boundary_in=coastline_input,
         sResolution_nature_earth_coastline_in=naturalearth_resolution,
         iFlag_antarctic_in=1 if antarctic else 0,
         dThreshold_area_island=dThreshold_area_island,

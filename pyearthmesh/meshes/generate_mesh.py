@@ -72,6 +72,511 @@ MESH_TYPE_MAP: dict[str | int, str] = {
 }
 
 
+MESH_TYPE_TO_ID: dict[str, int] = {
+    "hexagon": 1,
+    "square": 2,
+    "latlon": 3,
+    "mpas": 4,
+    "dggrid": 5,
+    "triangular": 6,
+    "structured_tin": 6,
+    "tin": 7,
+    "unstructured_tin": 7,
+    "cubicsphere": 8,
+    "healpix": 9,
+    "isea": 10,
+    "rhealpix": 11,
+}
+
+_JIGSAW_PATH_KEYS: tuple[str, ...] = (
+    "sFilename_river_network_vector",
+    "sFilename_river_network_raster",
+    "sFilename_watershed_boundary_vector",
+    "sFilename_watershed_boundary_raster",
+    "sFilename_coastline_vector",
+    "sFilename_coastline_raster",
+    "sFilename_lake_boundary_vector",
+    "sFilename_lake_boundary_raster",
+    "sFilename_dam_vector",
+    "sFilename_dam_raster",
+    "sFilename_city_vector",
+    "sFilename_city_raster",
+)
+
+
+def _extract_param(source: Any, key: str, default: Any = None, **overrides: Any) -> Any:
+    """Read a parameter from overrides, a dict, or an object (with ``aConfig_mesh`` fallback)."""
+    if key in overrides and overrides[key] is not None:
+        return overrides[key]
+    if isinstance(source, dict):
+        return source.get(key, default)
+    if hasattr(source, "__dict__") and not isinstance(source, (str, int, dict)):
+        if hasattr(source, key):
+            val = getattr(source, key)
+            if val is not None:
+                return val
+        mesh_cfg = getattr(source, "aConfig_mesh", None)
+        if isinstance(mesh_cfg, dict) and key in mesh_cfg:
+            return mesh_cfg[key]
+        return getattr(source, key, default)
+    return default
+
+
+def _set_param(target: Any, key: str, value: Any) -> None:
+    """Write a resolved parameter back to a dict or object (syncing ``aConfig_mesh``)."""
+    if isinstance(target, dict):
+        target[key] = value
+    elif hasattr(target, "__dict__") and not isinstance(target, (str, int, dict)):
+        mesh_cfg = getattr(target, "aConfig_mesh", None)
+        if isinstance(mesh_cfg, dict):
+            mesh_cfg[key] = value
+            if hasattr(target, key):
+                setattr(target, key, value)
+        else:
+            setattr(target, key, value)
+
+
+def resolve_mesh_type(raw_mesh_type: str | int) -> tuple[int, str]:
+    """Normalize a mesh type name or numeric ID to ``(iMesh_type, sMesh_type)``."""
+    if isinstance(raw_mesh_type, str):
+        key: str | int = raw_mesh_type.lower()
+    else:
+        key = raw_mesh_type
+    if key in MESH_TYPE_MAP:
+        name = MESH_TYPE_MAP[key]
+        return MESH_TYPE_TO_ID[name], name
+    if isinstance(key, str) and key in MESH_TYPE_TO_ID:
+        mesh_id = MESH_TYPE_TO_ID[key]
+        return mesh_id, MESH_TYPE_MAP[mesh_id]
+    raise ValueError(f"Unsupported mesh type: {raw_mesh_type}")
+
+
+def _resolve_jigsaw_config(case_or_config: Any) -> dict[str, Any]:
+    """Resolve ``aConfig_jigsaw`` from file path, dict, or defaults and backfill paths."""
+    cfg: dict[str, Any] | None = None
+    jigsaw_file = _extract_param(case_or_config, "sFilename_jigsaw_configuration")
+    if jigsaw_file and isinstance(jigsaw_file, (str, Path)):
+        candidate = Path(jigsaw_file)
+        if not candidate.is_file():
+            model_cfg = _extract_param(case_or_config, "sFilename_model_configuration")
+            if model_cfg:
+                rel = Path(model_cfg).parent / candidate
+                for alt in (rel, rel.with_suffix(".yaml"), rel.with_suffix(".yml")):
+                    if alt.is_file():
+                        candidate = alt
+                        break
+        if candidate.is_file():
+            try:
+                from pyearthmesh.config.config_manager import load_configuration
+
+                loaded = load_configuration(str(candidate))
+                if isinstance(loaded, dict):
+                    cfg = loaded
+            except Exception as exc:
+                logger.warning(
+                    "Failed to load JIGSAW configuration %s: %s", candidate, exc
+                )
+
+    if cfg is None:
+        raw_jigsaw = _extract_param(case_or_config, "aConfig_jigsaw") or _extract_param(
+            case_or_config, "jigsaw"
+        )
+        if isinstance(raw_jigsaw, dict):
+            cfg = raw_jigsaw
+        else:
+            from pyearthmesh.classes.meshconfig import JigsawConfig
+
+            cfg = JigsawConfig().get_default_config()
+
+    for key in _JIGSAW_PATH_KEYS:
+        if not cfg.get(key):
+            val = _extract_param(case_or_config, key)
+            if val:
+                cfg[key] = val
+
+    return cfg
+
+
+def setup_mesh_binaries(case_or_config: Any) -> dict[str, str]:
+    """Create external mesh tool workspaces and locate/copy ``jigsaw`` or ``dggrid`` binaries.
+
+    Returns a dictionary mapping tool names (``"jigsaw"``, ``"dggrid"``) to their
+    prepared workspace paths. Also writes ``sWorkspace_jigsaw`` and
+    ``sWorkspace_dggrid`` back to ``case_or_config``.
+    """
+    import platform
+    import shutil
+    import stat
+    import sys
+
+    workspaces: dict[str, str] = {}
+    base_output = _extract_param(case_or_config, "sWorkspace_output", "./output")
+    standalone = int(bool(_extract_param(case_or_config, "iFlag_standalone", 1)))
+    user_provided = int(
+        bool(_extract_param(case_or_config, "iFlag_user_provided_binary", 0))
+    )
+    system = platform.system()
+
+    def _prepare_tool(tool: str, user_bin: str | None, clean: bool) -> str | None:
+        if standalone == 1:
+            ws = os.path.join(str(base_output), tool)
+        else:
+            ws = os.path.abspath(os.path.join(str(base_output), "..", tool))
+        if clean and os.path.exists(ws):
+            shutil.rmtree(ws)
+        Path(ws).mkdir(parents=True, exist_ok=True)
+        _set_param(case_or_config, f"sWorkspace_{tool}", ws)
+        workspaces[tool] = ws
+
+        exe_name = f"{tool}.exe" if system == "Windows" else tool
+        src_bin: str | None = None
+        if user_provided == 1 and user_bin and os.path.isfile(user_bin):
+            src_bin = user_bin
+        else:
+            if tool == "jigsaw" and system == "Windows":
+                logger.error(
+                    "Windows system is not supported for jigsaw mesh generation!"
+                )
+                return None
+            search_paths = list(os.environ.get("PATH", "").split(os.pathsep))
+            sys_bin = os.path.join(sys.prefix, "bin")
+            if sys_bin not in search_paths:
+                search_paths.append(sys_bin)
+            for folder in search_paths:
+                candidate = os.path.join(folder, exe_name)
+                if os.path.isfile(candidate):
+                    logger.info("Found %s binary at: %s", tool, candidate)
+                    src_bin = candidate
+                    break
+
+        if not src_bin:
+            logger.warning("%s binary not found in system path.", tool)
+            return None
+
+        dst_bin = os.path.join(ws, tool)
+        shutil.copy2(src_bin, dst_bin)
+        os.chmod(dst_bin, stat.S_IREAD | stat.S_IWRITE | stat.S_IXUSR)
+        if tool == "jigsaw":
+            current_path = os.environ.get("PATH", "")
+            if ws not in current_path.split(os.pathsep):
+                os.environ["PATH"] = ws + os.pathsep + current_path
+        return dst_bin
+
+    if int(bool(_extract_param(case_or_config, "iFlag_run_jigsaw", 0))) == 1:
+        _prepare_tool(
+            "jigsaw",
+            _extract_param(case_or_config, "sFilename_jigsaw_bin"),
+            clean=False,
+        )
+
+    if int(bool(_extract_param(case_or_config, "iFlag_run_dggrid", 0))) == 1:
+        _prepare_tool(
+            "dggrid",
+            _extract_param(case_or_config, "sFilename_dggrid"),
+            clean=True,
+        )
+
+    return workspaces
+
+
+def check_mesh_parameters(
+    case_or_config: Any,
+    *,
+    strict: bool = False,
+    expect_coastline_file: bool | None = None,
+) -> dict[str, list[str]]:
+    """Validate mesh boundary, coastline mask, and mesh-generation parameters.
+
+    Designed so upstream callers (e.g. ``pyflowline``) can pass their config
+    dict or case object directly without duplicating boundary or coastline
+    checks. Does not fall back from a missing coastline mask to
+    ``sFilename_mesh_boundary``; instead, when ``iFlag_land_ocean_mask == 1``
+    and ``sFilename_coastline_boundary`` is missing or unset (outside
+    ``expect_coastline_file=True``), emits a warning and enables
+    ``iFlag_preprocess_coastline = 1`` so preprocessing downloads from Natural
+    Earth by default.
+
+    Parameters
+    ----------
+    case_or_config : Any
+        Case object or configuration dictionary.
+    strict : bool, default=False
+        If True, raise ``ValueError`` when any validation error is found.
+    expect_coastline_file : bool | None, default=None
+        Whether to require the coastline/land-ocean mask file to exist on disk.
+        When ``True`` (e.g. inside :func:`generate_mesh`), a missing coastline
+        file on an unstructured mesh that uses masking is recorded as an error.
+        Otherwise, a missing/unset file warns and enables
+        ``iFlag_preprocess_coastline = 1``.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        Dictionary with ``"warnings"`` and ``"errors"`` message lists.
+    """
+    warnings: list[str] = []
+    errors: list[str] = []
+
+    mesh_type_name: str | None = None
+    raw_mesh_type = _extract_param(case_or_config, "sMesh_type") or _extract_param(
+        case_or_config, "iMesh_type"
+    )
+    if raw_mesh_type is not None:
+        try:
+            mesh_type_id, mesh_type_name = resolve_mesh_type(raw_mesh_type)
+            _set_param(case_or_config, "iMesh_type", mesh_type_id)
+            _set_param(case_or_config, "sMesh_type", mesh_type_name)
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    # Derive intermediate boundary GeoJSON paths when sWorkspace_output is known
+    workspace_output = _extract_param(case_or_config, "sWorkspace_output")
+    if workspace_output:
+        if not _extract_param(case_or_config, "sFilename_mesh_boundary_geojson"):
+            _set_param(
+                case_or_config,
+                "sFilename_mesh_boundary_geojson",
+                os.path.join(str(workspace_output), "mesh_boundary.geojson"),
+            )
+        if not _extract_param(case_or_config, "sFilename_coastline_boundary_geojson"):
+            _set_param(
+                case_or_config,
+                "sFilename_coastline_boundary_geojson",
+                os.path.join(str(workspace_output), "coastline_boundary.geojson"),
+            )
+
+    # Fallback alias for MPAS netCDF mesh path
+    if not _extract_param(case_or_config, "sFilename_mpas_mesh_netcdf"):
+        legacy_nc = _extract_param(case_or_config, "sFilename_mesh_netcdf")
+        if legacy_nc:
+            _set_param(case_or_config, "sFilename_mpas_mesh_netcdf", legacy_nc)
+
+    # Resolve DGGRID resolution from index when not already populated
+    if mesh_type_name == "dggrid":
+        _set_param(case_or_config, "iFlag_run_dggrid", 1)
+        res_meter = _extract_param(case_or_config, "dResolution_meter")
+        if not res_meter:
+            try:
+                from pyearthmesh.meshes.structured.dggs.dggrid.create_dggrid_mesh import (
+                    dggrid_find_resolution_by_index,
+                )
+
+                s_dggrid = _extract_param(case_or_config, "sDggrid_type", "ISEA3H")
+                i_res = int(_extract_param(case_or_config, "iResolution_index", 10))
+                _set_param(
+                    case_or_config,
+                    "dResolution_meter",
+                    dggrid_find_resolution_by_index(s_dggrid, i_res),
+                )
+            except Exception as exc:
+                warnings.append(f"Could not resolve DGGRID resolution: {exc}")
+
+    iFlag_global = int(bool(_extract_param(case_or_config, "iFlag_global", 0)))
+    iFlag_antarctic = int(bool(_extract_param(case_or_config, "iFlag_antarctic", 0)))
+    iFlag_arctic = int(bool(_extract_param(case_or_config, "iFlag_arctic", 0)))
+    if iFlag_global == 0 and iFlag_antarctic == 1 and iFlag_arctic == 1:
+        warnings.append(
+            "Both antarctic and arctic flags are on, please check the parameters!"
+        )
+
+    iFlag_mesh_boundary = int(
+        bool(_extract_param(case_or_config, "iFlag_mesh_boundary", 0))
+    )
+    pBoundary_wkt = _extract_param(case_or_config, "pBoundary_wkt")
+    sFilename_mesh_boundary = (
+        _extract_param(case_or_config, "sFilename_mesh_boundary_geojson")
+        or _extract_param(case_or_config, "sFilename_mesh_boundary")
+        or _extract_param(case_or_config, "sFilename_boundary")
+    )
+
+    raw_land_ocean_mask = _extract_param(case_or_config, "iFlag_land_ocean_mask", None)
+    default_preprocess_coastline = (
+        1
+        if (
+            mesh_type_name is None
+            or mesh_type_name in ("mpas", "tin", "unstructured_tin")
+        )
+        else 0
+    )
+    iFlag_preprocess_coastline = int(
+        bool(
+            _extract_param(
+                case_or_config,
+                "iFlag_preprocess_coastline",
+                default_preprocess_coastline,
+            )
+        )
+    )
+    iFlag_run_jigsaw = int(bool(_extract_param(case_or_config, "iFlag_run_jigsaw", 0)))
+    sFilename_coastline = (
+        _extract_param(case_or_config, "sFilename_coastline_boundary_geojson")
+        or _extract_param(case_or_config, "sFilename_land_ocean_mask")
+        or _extract_param(case_or_config, "sFilename_coastline_boundary")
+    )
+
+    if raw_land_ocean_mask is None:
+        iFlag_land_ocean_mask = (
+            1 if (sFilename_coastline and os.path.isfile(sFilename_coastline)) else 0
+        )
+        _set_param(case_or_config, "iFlag_land_ocean_mask", iFlag_land_ocean_mask)
+    else:
+        iFlag_land_ocean_mask = int(bool(raw_land_ocean_mask))
+
+    if iFlag_global == 0 and iFlag_mesh_boundary == 1 and not pBoundary_wkt:
+        if not sFilename_mesh_boundary or not os.path.isfile(sFilename_mesh_boundary):
+            errors.append(
+                f"The mesh boundary file does not exist: {sFilename_mesh_boundary}"
+                if sFilename_mesh_boundary
+                else "The mesh boundary flag is enabled, but sFilename_mesh_boundary is not set."
+            )
+
+    uses_coastline_mask = mesh_type_name is None or (
+        mesh_type_name == "mpas"
+        or (mesh_type_name in ("tin", "unstructured_tin") and iFlag_run_jigsaw == 1)
+    )
+    if iFlag_land_ocean_mask == 1:
+        if not uses_coastline_mask:
+            warnings.append(
+                f"iFlag_land_ocean_mask=1 is ignored during {mesh_type_name} mesh generation."
+            )
+        else:
+            coastline_missing = not sFilename_coastline or not os.path.isfile(
+                sFilename_coastline
+            )
+            if expect_coastline_file is True:
+                if coastline_missing:
+                    errors.append(
+                        f"The land ocean mask coastal boundary file does not exist: {sFilename_coastline}"
+                        if sFilename_coastline
+                        else "The land ocean mask coastal boundary file does not exist!"
+                    )
+            else:
+                if coastline_missing:
+                    reason = (
+                        f"does not exist: {sFilename_coastline}"
+                        if sFilename_coastline
+                        else "is not provided"
+                    )
+                    if iFlag_preprocess_coastline == 0:
+                        warnings.append(
+                            f"sFilename_coastline_boundary {reason}; enabling "
+                            "iFlag_preprocess_coastline=1 to download from Natural Earth by default."
+                        )
+                        _set_param(case_or_config, "iFlag_preprocess_coastline", 1)
+                    elif sFilename_coastline:
+                        warnings.append(
+                            f"sFilename_coastline_boundary {reason}; "
+                            "preprocessing will download from Natural Earth by default."
+                        )
+                aConfig_preprocessing = _extract_param(
+                    case_or_config, "aConfig_preprocessing"
+                )
+                if isinstance(aConfig_preprocessing, dict):
+                    naturalearth_land = aConfig_preprocessing.get("naturalearth_land")
+                    if naturalearth_land and not os.path.isfile(naturalearth_land):
+                        errors.append(
+                            f"The naturalearth_land file does not exist: {naturalearth_land}"
+                        )
+
+    if iFlag_run_jigsaw == 1:
+        aConfig_jigsaw = _extract_param(
+            case_or_config, "aConfig_jigsaw"
+        ) or _extract_param(case_or_config, "jigsaw")
+        if aConfig_jigsaw is None and not _extract_param(
+            case_or_config, "sFilename_jigsaw_configuration"
+        ):
+            warnings.append(
+                "iFlag_run_jigsaw is enabled without aConfig_jigsaw; default JigsawConfig will be used."
+            )
+        resolved_jigsaw = _resolve_jigsaw_config(case_or_config)
+        _set_param(case_or_config, "aConfig_jigsaw", resolved_jigsaw)
+    elif mesh_type_name == "mpas":
+        sFilename_mpas = _extract_param(case_or_config, "sFilename_mpas_mesh_netcdf")
+        if not sFilename_mpas or not os.path.isfile(sFilename_mpas):
+            errors.append(
+                f"The MPAS mesh file does not exist: {sFilename_mpas}"
+                if sFilename_mpas
+                else "The MPAS mesh file does not exist!"
+            )
+
+    # Resolve reference projection / DEM boundary for non-global domains
+    if iFlag_global == 0:
+        from pyearthmesh.meshes.preprocess_boundaries import (
+            resolve_reference_projection,
+            set_boundary_based_on_dem,
+        )
+
+        sFilename_dem = _extract_param(case_or_config, "sFilename_dem", "") or ""
+        sFilename_sr = (
+            _extract_param(case_or_config, "sFilename_spatial_reference", "") or ""
+        )
+        pProjection_model = (
+            _extract_param(case_or_config, "pProjection_model", "") or ""
+        )
+        dResolution_meter = _extract_param(case_or_config, "dResolution_meter", None)
+
+        def _apply_dem_boundary() -> None:
+            if not pProjection_model:
+                return
+            dem_boundary = set_boundary_based_on_dem(
+                sFilename_dem, pProjection_model, dResolution_meter
+            )
+            if dem_boundary is not None:
+                for key, value in dem_boundary.items():
+                    _set_param(case_or_config, key, value)
+
+        if mesh_type_name in ("hexagon", "square"):
+            if iFlag_mesh_boundary == 1:
+                proj = resolve_reference_projection(
+                    sFilename_sr, sFilename_dem, fallback_to_dem=True
+                )
+                if proj is not None:
+                    _set_param(case_or_config, "pProjection_reference", proj)
+            elif sFilename_dem and os.path.isfile(sFilename_dem):
+                _apply_dem_boundary()
+            else:
+                proj = resolve_reference_projection(sFilename_sr)
+                if proj is not None:
+                    _set_param(case_or_config, "pProjection_reference", proj)
+                else:
+                    warnings.append(
+                        "No spatial reference information can be defined because there is no DEM or spatial reference file!"
+                    )
+        elif mesh_type_name in ("latlon", "mpas", "dggrid", "tin", "unstructured_tin"):
+            if (
+                mesh_type_name == "dggrid"
+                and int(
+                    bool(
+                        _extract_param(case_or_config, "iFlag_user_provided_binary", 0)
+                    )
+                )
+                == 1
+            ):
+                sFilename_dggrid = (
+                    _extract_param(case_or_config, "sFilename_dggrid", "") or ""
+                )
+                if not sFilename_dggrid or not os.path.isfile(sFilename_dggrid):
+                    warnings.append(
+                        "The dggrid binary file does not exist, you need to update this parameter before running the model!"
+                    )
+            if (
+                iFlag_mesh_boundary != 1
+                and sFilename_dem
+                and os.path.isfile(sFilename_dem)
+            ):
+                _apply_dem_boundary()
+
+    for msg in warnings:
+        logger.warning(msg)
+    for msg in errors:
+        logger.error(msg)
+
+    if strict and errors:
+        raise ValueError("; ".join(errors))
+
+    return {"warnings": warnings, "errors": errors}
+
+
 def determine_mesh_boundary(
     pBoundary_wkt: str | None = None,
     sFilename_mesh_boundary: str | None = None,
@@ -253,13 +758,7 @@ def generate_mesh(
     is_dict = isinstance(case_or_type, dict)
 
     def _get(key: str, default: Any = None) -> Any:
-        if key in kwargs and kwargs[key] is not None:
-            return kwargs[key]
-        if is_dict:
-            return case_or_type.get(key, default)
-        if is_obj:
-            return getattr(case_or_type, key, default)
-        return default
+        return _extract_param(case_or_type, key, default, **kwargs)
 
     # Mesh type
     raw_mesh_type = (
@@ -417,6 +916,7 @@ def generate_mesh(
         sFilename_land_ocean_mask
         or _get("sFilename_coastline_boundary_geojson")
         or _get("sFilename_land_ocean_mask")
+        or _get("sFilename_coastline_boundary")
     )
     _iFlag_run_jigsaw = (
         iFlag_run_jigsaw
@@ -424,17 +924,17 @@ def generate_mesh(
         else _get("iFlag_run_jigsaw", 0)
     )
     _sWorkspace_jigsaw = sWorkspace_jigsaw or _get("sWorkspace_jigsaw")
-    _sFilename_mpas_mesh_netcdf = sFilename_mpas_mesh_netcdf or _get(
-        "sFilename_mpas_mesh_netcdf"
+    _sFilename_mpas_mesh_netcdf = (
+        sFilename_mpas_mesh_netcdf
+        or _get("sFilename_mpas_mesh_netcdf")
+        or _get("sFilename_mesh_netcdf")
     )
     _sFilename_jigsaw_mesh_netcdf = sFilename_jigsaw_mesh_netcdf or _get(
         "sFilename_jigsaw_mesh_netcdf"
     )
     _aConfig_jigsaw = aConfig_jigsaw or _get("aConfig_jigsaw") or _get("jigsaw")
     if _aConfig_jigsaw is None and _iFlag_run_jigsaw == 1:
-        from pyearthmesh.classes.meshconfig import JigsawConfig
-
-        _aConfig_jigsaw = JigsawConfig().get_default_config()
+        _aConfig_jigsaw = _resolve_jigsaw_config(case_or_type)
     if isinstance(_aConfig_jigsaw, dict):
         if _dResolution_meter is not None:
             _res_km = _dResolution_meter / 1000.0
@@ -449,6 +949,22 @@ def generate_mesh(
     )
     _sDggrid_type = sDggrid_type or _get("sDggrid_type", "ISEA3H")
     _sWorkspace_output = sWorkspace_output or _get("sWorkspace_output", "./output")
+
+    check_mesh_parameters(
+        {
+            "sMesh_type": mesh_type_name,
+            "iFlag_global": _iFlag_global,
+            "iFlag_mesh_boundary": _iFlag_mesh_boundary,
+            "pBoundary_wkt": _pBoundary_wkt,
+            "sFilename_mesh_boundary": _sFilename_mesh_boundary,
+            "iFlag_land_ocean_mask": _iFlag_land_ocean_mask,
+            "sFilename_land_ocean_mask": _sFilename_land_ocean_mask,
+            "iFlag_run_jigsaw": _iFlag_run_jigsaw,
+            "aConfig_jigsaw": _aConfig_jigsaw,
+        },
+        strict=False,
+        expect_coastline_file=True,
+    )
 
     # ──────────────────────────────────────────────────────────────────────────
     # Generate requested mesh type
@@ -516,7 +1032,7 @@ def generate_mesh(
         mask_for_mpas = (
             _sFilename_land_ocean_mask if _iFlag_land_ocean_mask == 1 else None
         )
-        return create_mpas_mesh(
+        cells = create_mpas_mesh(
             _sFilename_mesh,
             iFlag_global_in=_iFlag_global,
             iFlag_use_mesh_dem_in=_iFlag_use_mesh_dem,
@@ -532,6 +1048,15 @@ def generate_mesh(
             pBoundary_in=boundary_for_mpas,
             sFilename_mesh_boundary_in=_sFilename_mesh_boundary,
         )
+        if _iFlag_run_jigsaw == 1 and _sWorkspace_jigsaw:
+            sFilename_invert_mesh = os.path.join(
+                _sWorkspace_jigsaw, "out", "invert_mesh.nc"
+            )
+            if os.path.isfile(sFilename_invert_mesh):
+                _set_param(
+                    case_or_type, "sFilename_mpas_mesh_netcdf", sFilename_invert_mesh
+                )
+        return cells
 
     elif mesh_type_name == "dggrid":
         dggrid_dir = os.path.join(_sWorkspace_output, "dggrid")
@@ -668,6 +1193,11 @@ def generate_mesh(
 
 
 __all__ = [
+    "MESH_TYPE_MAP",
+    "MESH_TYPE_TO_ID",
+    "check_mesh_parameters",
     "determine_mesh_boundary",
     "generate_mesh",
+    "resolve_mesh_type",
+    "setup_mesh_binaries",
 ]
