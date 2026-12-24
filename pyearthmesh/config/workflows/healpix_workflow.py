@@ -53,7 +53,7 @@ class HealpixWorkflow(BaseWorkflow):
             },
             "resolutions": {"meter": 100000.0},
             "paths": {
-                "output_workspace": "./output",
+                "workspace_output": "./output",
                 "output_mesh": "healpix_mesh.geojson",
             },
             "features": {"use_tiles": False, "tile_mode": "simple"},
@@ -82,7 +82,7 @@ class HealpixWorkflow(BaseWorkflow):
         config["mesh_type"] = "healpix"
         config["dResolution_meter"] = float(resolution_meter)
         config["sFilename_mesh"] = paths.get("output_mesh") or "healpix_mesh.geojson"
-        config["sWorkspace_output"] = paths.get("output_workspace") or "./output"
+        config["sWorkspace_output"] = paths.get("workspace_output") or "./output"
 
         use_tiles = bool(
             config.get("iFlag_use_tiles") or features.get("use_tiles", False)
@@ -104,8 +104,8 @@ class HealpixWorkflow(BaseWorkflow):
             raise ValueError(
                 f"HealpixWorkflow requires workflow.mesh_type == 'healpix', got {mesh_type!r}"
             )
-        if not self.paths.get("output_workspace"):
-            raise ValueError("paths.output_workspace is required")
+        if not self.paths.get("workspace_output"):
+            raise ValueError("paths.workspace_output is required")
 
     def build_case(self):
         self.case = HealpixCase(self.aConfig_mesh)

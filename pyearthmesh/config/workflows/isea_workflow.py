@@ -77,7 +77,7 @@ class ISEAWorkflow(BaseWorkflow):
             },
             "resolutions": {"meter": 100000.0},
             "paths": {
-                "output_workspace": "./output",
+                "workspace_output": "./output",
                 "output_mesh": "isea_mesh.geojson",
             },
             "features": {
@@ -127,7 +127,7 @@ class ISEAWorkflow(BaseWorkflow):
         config["sISEA_type"] = isea_type
         config["dResolution_meter"] = float(resolution_meter)
         config["sFilename_mesh"] = paths.get("output_mesh") or "isea_mesh.geojson"
-        config["sWorkspace_output"] = paths.get("output_workspace") or "./output"
+        config["sWorkspace_output"] = paths.get("workspace_output") or "./output"
 
         use_tiles = bool(
             config.get("iFlag_use_tiles") or features.get("use_tiles", False)
@@ -157,8 +157,8 @@ class ISEAWorkflow(BaseWorkflow):
             raise ValueError(
                 f"ISEAWorkflow requires workflow.mesh_type == 'isea', got {mesh_type!r}"
             )
-        if not self.paths.get("output_workspace"):
-            raise ValueError("paths.output_workspace is required")
+        if not self.paths.get("workspace_output"):
+            raise ValueError("paths.workspace_output is required")
 
     def build_case(self):
         self.case = ISEACase(self.aConfig_mesh)

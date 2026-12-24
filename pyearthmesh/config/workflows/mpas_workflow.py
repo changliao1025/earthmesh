@@ -44,9 +44,9 @@ class MPASWorkflow(BaseWorkflow):
                 "watershed_boundary_km": 3,
             },
             "paths": {
-                "input_workspace": "",
-                "output_workspace": "./output",
-                "mesh_boundary_file": "",
+                "workspace_input": "",
+                "workspace_output": "./output",
+                "mesh_boundary": "",
                 "region_geometry": "",
                 "dam_vector": "",
             },
@@ -92,11 +92,9 @@ class MPASWorkflow(BaseWorkflow):
         config["iFlag_geom_coastline"] = coastline
         config["iFlag_spac_coastline"] = coastline
 
-        output_workspace = paths.get("output_workspace") or paths.get(
-            "sWorkspace_output"
-        )
-        if output_workspace is not None:
-            config["sWorkspace_output"] = output_workspace
+        workspace_output = paths.get("workspace_output")
+        if workspace_output is not None:
+            config["sWorkspace_output"] = workspace_output
 
         # Resolution mapping (all JIGSAW / MPAS resolutions are in kilometres)
         def _get_res(
@@ -185,7 +183,7 @@ class MPASWorkflow(BaseWorkflow):
             "watershed_boundary_raster": "sFilename_watershed_boundary_raster",
             "lake_boundary_vector": "sFilename_lake_boundary_vector",
             "lake_boundary_raster": "sFilename_lake_boundary_raster",
-            "mesh_boundary_file": "sFilename_mesh_boundary",
+            "mesh_boundary": "sFilename_mesh_boundary",
             "mesh_boundary": "sFilename_mesh_boundary",
             "boundary_file": "sFilename_mesh_boundary",
         }
@@ -202,8 +200,8 @@ class MPASWorkflow(BaseWorkflow):
             raise ValueError(
                 f"MPASWorkflow requires workflow.mesh_type == 'mpas', got {mesh_type!r}"
             )
-        if not self.paths.get("output_workspace"):
-            raise ValueError("paths.output_workspace is required")
+        if not self.paths.get("workspace_output"):
+            raise ValueError("paths.workspace_output is required")
 
     def build_case(self):
         """Construct the MPAS case adapter from the compiled native config."""

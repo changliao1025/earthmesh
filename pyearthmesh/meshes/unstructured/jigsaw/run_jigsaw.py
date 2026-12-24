@@ -886,8 +886,8 @@ def run_jigsaw(
     else:
         spac.mshID = spac_mshID
         spac.radii = np.full(3, FULL_SPHERE_RADIUS, dtype=spac.REALS_t)
-        xgrid_low = np.linspace(-1.0 * np.pi, +1.0 * np.pi, 360)
-        ygrid_low = np.linspace(-0.5 * np.pi, +0.5 * np.pi, 180)
+        xgrid_low = np.linspace(-1.0 * np.pi, +1.0 * np.pi, ncolumn_space)
+        ygrid_low = np.linspace(-0.5 * np.pi, +0.5 * np.pi, nrow_space)
         spac.xgrid = xgrid_low
         spac.ygrid = ygrid_low
         spac.value = np.full(

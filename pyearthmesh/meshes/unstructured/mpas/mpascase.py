@@ -169,11 +169,6 @@ class mpascase(BaseCase):
             except Exception:
                 pass
 
-        if "iFlag_use_mesh_dem" in aConfig_in:
-            self.iFlag_use_mesh_dem = int(aConfig_in["iFlag_use_mesh_dem"])
-        else:
-            self.iFlag_use_mesh_dem = 0
-
         if "iFlag_mesh_boundary" in aConfig_in:
             self.iFlag_mesh_boundary = int(aConfig_in["iFlag_mesh_boundary"])
         else:
@@ -397,7 +392,6 @@ class mpascase(BaseCase):
         self.aMpas = create_mpas_mesh(
             self.sFilename_mesh,
             iFlag_global_in=self.iFlag_global,
-            iFlag_use_mesh_dem_in=self.iFlag_use_mesh_dem,
             iFlag_save_mesh_in=self.iFlag_save_mesh,
             iFlag_run_jigsaw_in=self.iFlag_run_jigsaw,
             iFlag_antarctic_in=self.iFlag_antarctic,

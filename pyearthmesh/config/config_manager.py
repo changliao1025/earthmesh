@@ -45,7 +45,6 @@ def join_project_path(*args: str) -> Path:
 # ==============================================================================
 
 DEFAULT_MESH_CONFIG: dict[str, Any] = {
-    "iFlag_use_mesh_dem": 0,
     "iFlag_save_mesh": 1,
     "iFlag_create_mesh": 1,
     "iFlag_global": 0,
@@ -66,8 +65,7 @@ DEFAULT_MESH_CONFIG: dict[str, Any] = {
     "sMesh_type": "hexagon",
     "sFilename_mesh_info": "mesh_info.json",
     "sFilename_spatial_reference": "",
-    "sFilename_dem": "",
-    "sFilename_mesh_netcdf": "",
+    "sFilename_raster": "",
     "sFilename_mpas_mesh_netcdf": "",
     "sFilename_jigsaw_mesh_netcdf": "",
     "sFilename_mesh_boundary": "",
@@ -87,6 +85,9 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "debug": True,
         "largest_outlets": 10,
         "run_on_hpc": False,
+        "job": "",
+        "region": "",
+        "standalone": True,
     },
     "resolutions": {
         "degree": None,
@@ -112,15 +113,9 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "convert_to_parquet": False,
     },
     "paths": {
-        "input_workspace": "",
         "workspace_input": "",
-        "output_workspace": "./output",
         "workspace_output": "./output",
-        "mesh_boundary_file": "",
         "mesh_boundary": "",
-        "mesh_netcdf": "",
-        "boundary_file": "",
-        "boundary_vector": "",
         "region_geometry": "",
         "dam_vector": "",
         "city_vector": "",
@@ -134,6 +129,7 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "lake_boundary_vector": "",
         "lake_boundary_raster": "",
         "naturalearth_land": "",
+        "spatial_reference": "",
         "output_mesh": "",
     },
     "region": {
@@ -413,9 +409,7 @@ def create_configuration(
         config_data["resolutions"]["degree"] = float(resolution_degree)
 
     config_data["paths"]["workspace_input"] = ws_in
-    config_data["paths"]["input_workspace"] = ws_in
     config_data["paths"]["workspace_output"] = ws_out
-    config_data["paths"]["output_workspace"] = ws_out
 
     if region is not None and isinstance(region, dict):
         config_data["region"].update(region)
@@ -492,14 +486,9 @@ def _workflow_spec_from_config(config: dict[str, Any], mesh_type: str) -> Workfl
     flags = config.get("flags", {}) or {}
     region = dict(config.get("region", {}) or {})
     region.setdefault("geometry", paths.get("region_geometry"))
-    boundary_file = (
-        paths.get("mesh_boundary_file")
-        or paths.get("mesh_boundary")
-        or paths.get("boundary_file")
-        or paths.get("boundary_vector")
-    )
+    boundary_file = paths.get("mesh_boundary")
     if boundary_file:
-        region.setdefault("boundary_file", boundary_file)
+        region.setdefault("mesh_boundary", boundary_file)
 
     return WorkflowSpec.from_dict(
         {

@@ -214,7 +214,6 @@ class TestGenerateMesh(unittest.TestCase):
             "sMesh_type": "dggrid",
             "iFlag_global": 1,
             "sWorkspace_output": str(self.workspace),
-            "sFilename_mesh_netcdf": "legacy.nc",
             "iFlag_run_jigsaw": 1,
             "sFilename_river_network_vector": "rivers.geojson",
             "aConfig_jigsaw": {},
@@ -223,7 +222,6 @@ class TestGenerateMesh(unittest.TestCase):
         self.assertEqual(result["errors"], [])
         self.assertEqual(cfg["iMesh_type"], 5)
         self.assertEqual(cfg["iFlag_run_dggrid"], 1)
-        self.assertEqual(cfg["sFilename_mpas_mesh_netcdf"], "legacy.nc")
         self.assertTrue(
             cfg["sFilename_mesh_boundary_geojson"].endswith("mesh_boundary.geojson")
         )
@@ -243,7 +241,6 @@ class TestGenerateMesh(unittest.TestCase):
                 self.iFlag_global = 1
                 self.aConfig_mesh = {
                     "iFlag_save_mesh": 1,
-                    "sFilename_mesh_netcdf": "from_cfg.nc",
                     "iFlag_run_jigsaw": 1,
                     "sFilename_river_network_vector": "rivers.geojson",
                 }
@@ -251,12 +248,11 @@ class TestGenerateMesh(unittest.TestCase):
         case = SlimCase()
         result = check_mesh_parameters(case)
         self.assertEqual(result["errors"], [])
-        self.assertEqual(case.aConfig_mesh["sFilename_mpas_mesh_netcdf"], "from_cfg.nc")
         self.assertEqual(
             case.aConfig_mesh["aConfig_jigsaw"]["sFilename_river_network_vector"],
             "rivers.geojson",
         )
-        self.assertFalse(hasattr(case, "sFilename_mpas_mesh_netcdf"))
+        self.assertFalse(hasattr(case, "aConfig_jigsaw"))
 
     def test_check_mesh_parameters_jigsaw_and_mesh_type(self):
         result = check_mesh_parameters(

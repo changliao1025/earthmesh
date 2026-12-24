@@ -54,7 +54,6 @@ def create_tin_mesh(
 
     Args:
         iFlag_global_in (int): _description_
-        iFlag_use_mesh_dem (int): _description_
         iFlag_save_mesh_in (int): _description_
         pBoundary_in (_type_): _description_
         sFilename_jigsaw_mesh_netcdf_in (_type_): _description_

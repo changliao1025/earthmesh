@@ -329,12 +329,6 @@ def check_mesh_parameters(
         except ValueError as exc:
             errors.append(str(exc))
 
-    # Fallback alias for MPAS netCDF mesh path
-    if not _extract_param(case_or_config, "sFilename_mpas_mesh_netcdf"):
-        legacy_nc = _extract_param(case_or_config, "sFilename_mesh_netcdf")
-        if legacy_nc:
-            _set_param(case_or_config, "sFilename_mpas_mesh_netcdf", legacy_nc)
-
     # Resolve DGGRID resolution from index when not already populated
     if mesh_type_name == "dggrid":
         _set_param(case_or_config, "iFlag_run_dggrid", 1)
@@ -513,7 +507,7 @@ def check_mesh_parameters(
             set_boundary_based_on_dem,
         )
 
-        sFilename_dem = _extract_param(case_or_config, "sFilename_dem", "") or ""
+        sFilename_raster = _extract_param(case_or_config, "sFilename_raster", "") or ""
         sFilename_sr = (
             _extract_param(case_or_config, "sFilename_spatial_reference", "") or ""
         )
@@ -522,32 +516,32 @@ def check_mesh_parameters(
         )
         dResolution_meter = _extract_param(case_or_config, "dResolution_meter", None)
 
-        def _apply_dem_boundary() -> None:
+        def _apply_raster_boundary() -> None:
             if not pProjection_model:
                 return
-            dem_boundary = set_boundary_based_on_dem(
-                sFilename_dem, pProjection_model, dResolution_meter
+            raster_boundary = set_boundary_based_on_dem(
+                sFilename_raster, pProjection_model, dResolution_meter
             )
-            if dem_boundary is not None:
-                for key, value in dem_boundary.items():
+            if raster_boundary is not None:
+                for key, value in raster_boundary.items():
                     _set_param(case_or_config, key, value)
 
         if mesh_type_name in ("hexagon", "square"):
             if iFlag_mesh_boundary == 1:
                 proj = resolve_reference_projection(
-                    sFilename_sr, sFilename_dem, fallback_to_dem=True
+                    sFilename_sr, sFilename_raster, fallback_to_dem=True
                 )
                 if proj is not None:
                     _set_param(case_or_config, "pProjection_reference", proj)
-            elif sFilename_dem and os.path.isfile(sFilename_dem):
-                _apply_dem_boundary()
+            elif sFilename_raster and os.path.isfile(sFilename_raster):
+                _apply_raster_boundary()
             else:
                 proj = resolve_reference_projection(sFilename_sr)
                 if proj is not None:
                     _set_param(case_or_config, "pProjection_reference", proj)
                 else:
                     warnings.append(
-                        "No spatial reference information can be defined because there is no DEM or spatial reference file!"
+                        "No spatial reference information can be defined because there is no raster or spatial reference file!"
                     )
         elif mesh_type_name in ("latlon", "mpas", "dggrid", "tin", "unstructured_tin"):
             if (
@@ -568,10 +562,10 @@ def check_mesh_parameters(
                     )
             if (
                 iFlag_mesh_boundary != 1
-                and sFilename_dem
-                and os.path.isfile(sFilename_dem)
+                and sFilename_raster
+                and os.path.isfile(sFilename_raster)
             ):
-                _apply_dem_boundary()
+                _apply_raster_boundary()
 
     for msg in warnings:
         logger.warning(msg)
@@ -723,7 +717,6 @@ def generate_mesh(
     iFlag_save_mesh: int | None = None,
     iFlag_rotation: int | None = None,
     iFlag_fill_hole: int | None = None,
-    iFlag_use_mesh_dem: int | None = None,
     iFlag_land_ocean_mask: int | None = None,
     sFilename_land_ocean_mask: str | None = None,
     iFlag_run_jigsaw: int | None = None,
@@ -909,11 +902,6 @@ def generate_mesh(
     )
 
     # Other options
-    _iFlag_use_mesh_dem = (
-        iFlag_use_mesh_dem
-        if iFlag_use_mesh_dem is not None
-        else _get("iFlag_use_mesh_dem", 0)
-    )
     _iFlag_land_ocean_mask = (
         iFlag_land_ocean_mask
         if iFlag_land_ocean_mask is not None
@@ -931,10 +919,8 @@ def generate_mesh(
         else _get("iFlag_run_jigsaw", 0)
     )
     _sWorkspace_jigsaw = sWorkspace_jigsaw or _get("sWorkspace_jigsaw")
-    _sFilename_mpas_mesh_netcdf = (
-        sFilename_mpas_mesh_netcdf
-        or _get("sFilename_mpas_mesh_netcdf")
-        or _get("sFilename_mesh_netcdf")
+    _sFilename_mpas_mesh_netcdf = sFilename_mpas_mesh_netcdf or _get(
+        "sFilename_mpas_mesh_netcdf"
     )
     _sFilename_jigsaw_mesh_netcdf = sFilename_jigsaw_mesh_netcdf or _get(
         "sFilename_jigsaw_mesh_netcdf"
@@ -1042,7 +1028,6 @@ def generate_mesh(
         cells = create_mpas_mesh(
             _sFilename_mesh,
             iFlag_global_in=_iFlag_global,
-            iFlag_use_mesh_dem_in=_iFlag_use_mesh_dem,
             iFlag_save_mesh_in=_iFlag_save_mesh,
             iFlag_run_jigsaw_in=_iFlag_run_jigsaw,
             iFlag_antarctic_in=_iFlag_antarctic,
@@ -1114,7 +1099,6 @@ def generate_mesh(
         )
         return create_tin_mesh(
             _iFlag_global,
-            _iFlag_use_mesh_dem,
             _iFlag_save_mesh,
             _sFilename_jigsaw_mesh_netcdf,
             _sFilename_mesh,

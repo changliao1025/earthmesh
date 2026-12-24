@@ -66,16 +66,6 @@ class TestMPASCaseBoundary(unittest.TestCase):
         self.assertIsNotNone(case.dResolution_meter)
         self.assertGreater(case.dResolution_meter, 0.0)
 
-    def test_dem_flag(self):
-        case = mpascase(
-            {
-                "sWorkspace_output": str(self.workspace),
-                "iFlag_use_mesh_dem": 1,
-            },
-            iFlag_create_directory_in=0,
-        )
-        self.assertEqual(case.iFlag_use_mesh_dem, 1)
-
 
 if __name__ == "__main__":
     unittest.main()

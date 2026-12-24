@@ -15,7 +15,7 @@ def test_compile_workflow_mpas_from_generic_spec():
         "date": "20260916",
         "region": {"geometry": "region.geojson", "global": False},
         "resolution": {"kind": "km", "ocean_km": 100.0, "land_km": 12.5},
-        "paths": {"output_workspace": "./output", "region_geometry": "region.geojson"},
+        "paths": {"workspace_output": "./output", "region_geometry": "region.geojson"},
         "execution": {"debug": True},
         "features": {"coastline": True},
     }
@@ -48,7 +48,7 @@ def test_compile_workflow_passes_jigsaw_input_files():
         {
             "workflow": {"mesh_type": "mpas"},
             "paths": {
-                "output_workspace": "./output",
+                "workspace_output": "./output",
                 "river_network_raster": "river_network.tif",
                 "lake_boundary_vector": "lake_boundary.geojson",
                 "watershed_boundary_raster": "watershed_boundary.tif",
@@ -66,8 +66,8 @@ def test_compile_workflow_boundary_file():
         {
             "workflow": {"mesh_type": "mpas"},
             "paths": {
-                "output_workspace": "./output",
-                "mesh_boundary_file": "watershed_boundary.geojson",
+                "workspace_output": "./output",
+                "mesh_boundary": "watershed_boundary.geojson",
             },
         }
     )
@@ -84,7 +84,7 @@ def test_compile_workflow_passes_jigsaw_flags_and_controls():
                 "lake_boundary_km": 3,
                 "watershed_boundary_km": 3,
             },
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
             "jigsaw": {
                 "iFlag_geom": True,
                 "iFlag_spac_lake_boundary": True,
@@ -114,7 +114,7 @@ def test_mpas_workflow_resolution_mapping_from_config():
                 "dam_km": 4.0,
                 "city_km": 4.0,
             },
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
         }
     )
 
@@ -151,7 +151,7 @@ def test_mpas_workflow_passes_compiled_config_to_case(monkeypatch):
                 "debug": True,
             },
             "resolutions": {"ocean_km": 50},
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
             "jigsaw": {"standalone": True, "create_directory": False},
         }
     )
@@ -171,7 +171,7 @@ def test_compile_workflow_latlon_produces_structured_native_config():
             "mesh_type": "latlon",
             "region": {"bbox": {"left": -10, "right": 10, "bottom": 20, "top": 30}},
             "resolution": {"degree": 0.5},
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
         }
     )
 
@@ -188,7 +188,7 @@ def test_latlon_workflow_builds_runtime_adapter():
         {
             "workflow": {"mesh_type": "latlon"},
             "resolutions": {"degree": 2},
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
         }
     )
 
@@ -203,7 +203,7 @@ def test_compile_workflow_isea_produces_native_config():
             "mesh_type": "isea",
             "resolution": {"meter": 1000.0},
             "paths": {
-                "output_workspace": "./output",
+                "workspace_output": "./output",
                 "output_mesh": "isea3h_mesh.geojson",
             },
             "features": {
@@ -252,7 +252,7 @@ def test_isea_workflow_builds_runtime_adapter(monkeypatch, tmp_path):
             "workflow": {"mesh_type": "isea"},
             "resolutions": {"meter": 5000.0},
             "paths": {
-                "output_workspace": out_dir,
+                "workspace_output": out_dir,
                 "output_mesh": "isea3h_mesh.geojson",
             },
             "features": {"isea_type": "ISEA3H"},
@@ -276,7 +276,7 @@ def test_compile_workflow_rhealpix_produces_native_config():
             "mesh_type": "rhealpix",
             "resolution": {"meter": 10000.0},
             "paths": {
-                "output_workspace": "./output",
+                "workspace_output": "./output",
                 "output_mesh": "rhealpix_mesh.geojson",
             },
             "features": {
@@ -324,7 +324,7 @@ def test_rhealpix_workflow_builds_runtime_adapter(monkeypatch, tmp_path):
             "workflow": {"mesh_type": "rhealpix"},
             "resolutions": {"meter": 10000.0},
             "paths": {
-                "output_workspace": out_dir,
+                "workspace_output": out_dir,
                 "output_mesh": "rhealpix_mesh.geojson",
             },
             "features": {"use_tiles": True, "tile_mode": "base"},
@@ -348,7 +348,7 @@ def test_workflow_property_accessors(tmp_path):
             "workflow": {"mesh_type": "healpix"},
             "resolutions": {"meter": 50000.0},
             "paths": {
-                "output_workspace": out_dir,
+                "workspace_output": out_dir,
                 "output_mesh": "custom_mesh.geojson",
             },
         }
@@ -378,7 +378,7 @@ def test_mpas_workflow_create_hpc_job_defaults(monkeypatch):
     workflow = create_workflow(
         {
             "workflow": {"mesh_type": "mpas"},
-            "paths": {"output_workspace": "./output"},
+            "paths": {"workspace_output": "./output"},
             "jigsaw": {
                 "slurm": "custom_partition",
                 "hours": 8,
@@ -462,7 +462,7 @@ def test_workflows_case_adapter_consistency(tmp_path):
             {
                 "workflow": {"mesh_type": "healpix"},
                 "resolutions": {"meter": 1000.0},
-                "paths": {"output_workspace": out_dir},
+                "paths": {"workspace_output": out_dir},
             },
         ),
         (
@@ -470,7 +470,7 @@ def test_workflows_case_adapter_consistency(tmp_path):
             {
                 "workflow": {"mesh_type": "latlon"},
                 "resolutions": {"degree": 1.0},
-                "paths": {"output_workspace": out_dir},
+                "paths": {"workspace_output": out_dir},
             },
         ),
         (
@@ -478,7 +478,7 @@ def test_workflows_case_adapter_consistency(tmp_path):
             {
                 "workflow": {"mesh_type": "isea"},
                 "resolutions": {"meter": 1000.0},
-                "paths": {"output_workspace": out_dir},
+                "paths": {"workspace_output": out_dir},
             },
         ),
         (
@@ -486,7 +486,7 @@ def test_workflows_case_adapter_consistency(tmp_path):
             {
                 "workflow": {"mesh_type": "rhealpix"},
                 "resolutions": {"meter": 1000.0},
-                "paths": {"output_workspace": out_dir},
+                "paths": {"workspace_output": out_dir},
             },
         ),
     ]
@@ -557,7 +557,7 @@ resolutions:
 
 # Output path block
 paths:
-  output_workspace: ./test_latlon_out # Workspace directory
+  workspace_output: ./test_latlon_out # Workspace directory
   output_mesh: latlon_mesh.geojson
 
 region:
@@ -636,7 +636,7 @@ def test_dump_workflow_config_roundtrip(tmp_path):
         },
         "resolutions": {"meter": 25000.0},
         "paths": {
-            "output_workspace": str(tmp_path / "out"),
+            "workspace_output": str(tmp_path / "out"),
             "output_mesh": "healpix.geojson",
         },
         "features": {"use_tiles": True, "tile_mode": "base"},

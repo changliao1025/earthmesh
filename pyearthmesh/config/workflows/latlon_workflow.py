@@ -41,7 +41,7 @@ class LatLonWorkflow(BaseWorkflow):
                 "run_on_hpc": False,
             },
             "resolutions": {"degree": 1.0},
-            "paths": {"output_workspace": "./output", "region_geometry": ""},
+            "paths": {"workspace_output": "./output", "region_geometry": ""},
         }
 
     @classmethod
@@ -77,10 +77,10 @@ class LatLonWorkflow(BaseWorkflow):
             round((config["dLatitude_top"] - config["dLatitude_bot"]) / degree)
         )
 
-        output_workspace = paths.get("output_workspace") or "./output"
+        workspace_output = paths.get("workspace_output") or "./output"
         output_filename = paths.get("output_mesh") or "latlon_mesh.geojson"
-        config["sWorkspace_output"] = output_workspace
-        config["sFilename_mesh"] = os.path.join(output_workspace, output_filename)
+        config["sWorkspace_output"] = workspace_output
+        config["sFilename_mesh"] = os.path.join(workspace_output, output_filename)
         return config
 
     def validate(self) -> None:
@@ -89,8 +89,8 @@ class LatLonWorkflow(BaseWorkflow):
             raise ValueError(
                 f"LatLonWorkflow requires workflow.mesh_type == 'latlon', got {mesh_type!r}"
             )
-        if not self.paths.get("output_workspace"):
-            raise ValueError("paths.output_workspace is required")
+        if not self.paths.get("workspace_output"):
+            raise ValueError("paths.workspace_output is required")
 
     def build_case(self):
         self.case = LatLonCase(self.aConfig_mesh)

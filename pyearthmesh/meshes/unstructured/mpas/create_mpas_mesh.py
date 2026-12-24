@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 def create_mpas_mesh(
     sFilename_output_in,
     iFlag_global_in=None,
-    iFlag_use_mesh_dem_in=None,
     iFlag_save_mesh_in=None,
     iFlag_run_jigsaw_in=None,
     iFlag_antarctic_in=None,
@@ -50,7 +49,6 @@ def create_mpas_mesh(
     Args:
         sFilename_output_in (str): Output GeoJSON filename for the mesh cells.
         iFlag_global_in (int): 1 for global mesh, 0 for regional. Default 0.
-        iFlag_use_mesh_dem_in (int): 1 to include DEM elevation fields. Default 0.
         iFlag_save_mesh_in (int): 1 to save GeoJSON output. Default 1.
         iFlag_run_jigsaw_in (int): 1 to run JIGSAW before reading mesh. Default 0.
         iFlag_antarctic_in (int): 1 to process Antarctic region only. Default 0.
@@ -79,11 +77,6 @@ def create_mpas_mesh(
         iFlag_global = 0
     else:
         iFlag_global = iFlag_global_in
-
-    if iFlag_use_mesh_dem_in is None:
-        iFlag_use_mesh_dem = 0
-    else:
-        iFlag_use_mesh_dem = iFlag_use_mesh_dem_in
 
     if iFlag_save_mesh_in is None:
         iFlag_save_mesh = 1
@@ -150,15 +143,6 @@ def create_mpas_mesh(
         pArea_field.SetWidth(20)
         pArea_field.SetPrecision(2)
         pLayer.CreateField(pArea_field)
-        if iFlag_use_mesh_dem == 1:
-            pLayer.CreateField(
-                ogr.FieldDefn("elevation_mean", ogr.OFTReal)
-            )  # float type for high resolution
-            pLayer.CreateField(
-                ogr.FieldDefn("elevation_profile0", ogr.OFTReal)
-            )  # float type for high resolution
-        else:
-            pass
 
         pLayerDefn = pLayer.GetLayerDefn()
         pFeature = ogr.Feature(pLayerDefn)
@@ -585,9 +569,6 @@ def create_mpas_mesh(
                         pFeature.SetField("longitude", dLongitude_center)
                         pFeature.SetField("latitude", dLatitude_center)
                         pFeature.SetField("area", dArea)
-                        if iFlag_use_mesh_dem == 1:
-                            pFeature.SetField("elevation_mean", dElevation_mean)
-                            pFeature.SetField("elevation_profile0", dElevation_profile0)
 
                         pLayer.CreateFeature(pFeature)
                 else:
@@ -679,11 +660,6 @@ def create_mpas_mesh(
                             pFeature.SetField("longitude", dLongitude_center)
                             pFeature.SetField("latitude", dLatitude_center)
                             pFeature.SetField("area", dArea)
-                            if iFlag_use_mesh_dem == 1:
-                                pFeature.SetField("elevation_mean", dElevation_mean)
-                                pFeature.SetField(
-                                    "elevation_profile0", dElevation_profile0
-                                )
 
                             pLayer.CreateFeature(pFeature)
                     else:
@@ -841,11 +817,6 @@ def create_mpas_mesh(
                             pFeature.SetField("longitude", dLongitude_center)
                             pFeature.SetField("latitude", dLatitude_center)
                             pFeature.SetField("area", dArea)
-                            if iFlag_use_mesh_dem == 1:
-                                pFeature.SetField("elevation_mean", dElevation_mean)
-                                pFeature.SetField(
-                                    "elevation_profile0", dElevation_profile0
-                                )
 
                             pLayer.CreateFeature(pFeature)
                     else:

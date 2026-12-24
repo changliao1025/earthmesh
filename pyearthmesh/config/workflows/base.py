@@ -189,13 +189,7 @@ class BaseWorkflow(ABC):
         if lat_top is None:
             lat_top = bounds.get("top")
 
-        boundary_file = (
-            paths.get("mesh_boundary")
-            or paths.get("mesh_boundary_file")
-            or paths.get("boundary_file")
-            or paths.get("boundary_vector")
-            or region.get("boundary_file")
-        )
+        boundary_file = paths.get("mesh_boundary")
         wkt = region.get("wkt")
 
         i_flag_mesh_boundary = int(bool(flags.get("mesh_boundary", False)))
@@ -293,9 +287,6 @@ class BaseWorkflow(ABC):
             native_config["iFlag_fill_hole"] = 1 if flags["fill_holes"] else 0
         elif "fill_hole" in flags:
             native_config["iFlag_fill_hole"] = 1 if flags["fill_hole"] else 0
-
-        if "use_mesh_dem" in flags:
-            native_config["iFlag_use_mesh_dem"] = 1 if flags["use_mesh_dem"] else 0
 
         if "use_tiles" in flags or "use_tiles" in features:
             native_config["iFlag_use_tiles"] = (
@@ -410,7 +401,7 @@ class BaseWorkflow(ABC):
             ws = self.aConfig_mesh.get("sWorkspace_output")
             if ws:
                 return str(ws)
-        return str(self.paths.get("output_workspace", ""))
+        return str(self.paths.get("workspace_output", ""))
 
     @property
     def mesh_file(self) -> str:

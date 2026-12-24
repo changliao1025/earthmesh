@@ -155,15 +155,15 @@ def preprocess_mesh_coastline(
 
 def resolve_reference_projection(
     sFilename_spatial_reference: str,
-    sFilename_dem: str = "",
+    sFilename_raster: str = "",
     fallback_to_dem: bool = False,
 ) -> str | None:
-    """Extract reference projection WKT from a spatial reference raster/vector (or DEM).
+    """Extract reference projection WKT from a spatial reference raster/vector (or fallback raster).
 
     Args:
         sFilename_spatial_reference: Path to a raster or vector file carrying the CRS.
-        sFilename_dem: Optional DEM raster path used when ``fallback_to_dem`` is True.
-        fallback_to_dem: If True and no spatial reference file exists, read CRS from DEM.
+        sFilename_raster: Optional raster path used when ``fallback_to_dem`` is True.
+        fallback_to_dem: If True and no spatial reference file exists, read CRS from raster.
 
     Returns:
         str | None: Projection WKT string, or ``None`` if unavailable.
@@ -174,32 +174,32 @@ def resolve_reference_projection(
             return gdal_get_raster_spatial_reference_wkt(sFilename_spatial_reference)
         if file_type == "vector":
             return gdal_get_vector_spatial_reference_wkt(sFilename_spatial_reference)
-    if fallback_to_dem and sFilename_dem and os.path.isfile(sFilename_dem):
-        return gdal_get_raster_spatial_reference_wkt(sFilename_dem)
+    if fallback_to_dem and sFilename_raster and os.path.isfile(sFilename_raster):
+        return gdal_get_raster_spatial_reference_wkt(sFilename_raster)
     return None
 
 
 def set_boundary_based_on_dem(
-    sFilename_dem: str,
+    sFilename_raster: str,
     pProjection_model: str,
     dResolution_meter: float | None = None,
 ) -> dict[str, float] | None:
-    """Derive domain bounding box, center, and projected corners from a DEM raster.
+    """Derive domain bounding box, center, and projected corners from a raster.
 
     Args:
-        sFilename_dem: Path to the DEM raster file.
+        sFilename_raster: Path to the raster file.
         pProjection_model: Target model projection WKT (e.g., EPSG:4326).
         dResolution_meter: Optional target resolution in meters to convert to degrees.
 
     Returns:
         dict[str, float] | None: Dictionary of boundary/corner coordinates (and optional
-        ``dResolution_degree``), or ``None`` if the DEM file does not exist.
+        ``dResolution_degree``), or ``None`` if the raster file does not exist.
     """
-    if not os.path.isfile(sFilename_dem):
-        print("The DEM file does not exist!")
+    if not os.path.isfile(sFilename_raster):
+        print("The raster file does not exist!")
         return None
 
-    dummy = gdal_read_raster_file(sFilename_dem, metadata_only=True)
+    dummy = gdal_read_raster_file(sFilename_raster, metadata_only=True)
     dPixelWidth = dummy["pixelWidth"]
     pPixelHeight = dummy["pixelHeight"]
     dOriginX = dummy["originX"]
