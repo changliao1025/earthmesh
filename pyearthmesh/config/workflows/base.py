@@ -8,6 +8,7 @@ delegates to that case object.
 """
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any
 
 
@@ -283,6 +284,9 @@ class BaseWorkflow(ABC):
         if "rotation" in flags:
             native_config["iFlag_rotation"] = 1 if flags["rotation"] else 0
 
+        if "run_jigsaw" in flags and flags["run_jigsaw"] is not None:
+            native_config["iFlag_run_jigsaw"] = 1 if flags["run_jigsaw"] else 0
+
         if "fill_holes" in flags:
             native_config["iFlag_fill_hole"] = 1 if flags["fill_holes"] else 0
         elif "fill_hole" in flags:
@@ -305,6 +309,13 @@ class BaseWorkflow(ABC):
             native_config["convert_to_parquet"] = bool(
                 flags.get("convert_to_parquet", features.get("convert_to_parquet"))
             )
+
+        resolution = spec_data.get("resolution") or spec_data.get("resolutions") or {}
+        if (
+            isinstance(resolution, dict)
+            and resolution.get("resolution_index") is not None
+        ):
+            native_config["iResolution_index"] = int(resolution["resolution_index"])
 
         return native_config
 
@@ -425,8 +436,16 @@ class BaseWorkflow(ABC):
     # Orchestration (delegates to the case object by default)
     # ------------------------------------------------------------------
     def setup(self):
-        """Prepare the workspace for the run."""
-        return self.case.setup()
+        """Prepare the workspace for the run and emit effective_config.yaml."""
+        result = self.case.setup()
+        ws_out = getattr(self.case, "sWorkspace_output", None) or self.config.get(
+            "paths", {}
+        ).get("workspace_output")
+        if ws_out and isinstance(self.config, dict):
+            from pyearthmesh.config.config_manager import dump_workflow_config
+
+            dump_workflow_config(self.config, Path(ws_out) / "effective_config.yaml")
+        return result
 
     def run(self):
         """Execute mesh generation."""

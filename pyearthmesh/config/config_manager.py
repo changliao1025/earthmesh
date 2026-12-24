@@ -92,6 +92,7 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
     "resolutions": {
         "degree": None,
         "meter": None,
+        "resolution_index": None,
         "ocean_km": 100,
         "land_km": 100,
         "river_network_km": 10,
@@ -293,6 +294,13 @@ def load_workflow_config(filename: str | Path) -> dict[str, Any]:
     resolved_path = _resolve_config_path(filename)
     raw_dict = _parse_config_file(resolved_path)
 
+    unknown_sections = set(raw_dict) - set(DEFAULT_CONFIG)
+    if unknown_sections:
+        raise ValueError(
+            f"Unknown top-level configuration section(s): "
+            f"{', '.join(sorted(unknown_sections))}"
+        )
+
     config: dict[str, Any] = {
         section: _merge(DEFAULT_CONFIG[section], raw_dict.get(section, {}), section)
         for section in DEFAULT_CONFIG
@@ -327,6 +335,11 @@ def dump_workflow_config(
         filename (str | Path): Destination YAML file path.
     """
     dest = Path(filename).expanduser().resolve()
+    if dest.suffix.lower() not in (".yaml", ".yml"):
+        raise ValueError(
+            f"Unsupported configuration file format {dest.suffix!r} for {dest}. "
+            "Only YAML (.yaml, .yml) files are supported."
+        )
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     # Clean serializable dictionary: exclude internal 'config_file' and convert Path to str
@@ -387,10 +400,10 @@ def create_configuration(
     from datetime import datetime
 
     dest = Path(filename).expanduser().resolve()
-    if dest.suffix.lower() == ".json":
+    if dest.suffix.lower() not in (".yaml", ".yml"):
         raise ValueError(
-            f"JSON configuration files are no longer supported ({dest}). "
-            "Use a .yaml or .yml extension instead."
+            f"Unsupported configuration file format {dest.suffix!r} for {dest}. "
+            "Only YAML (.yaml, .yml) files are supported."
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -436,7 +449,7 @@ def create_configuration(
                     matched = True
                     break
             if not matched:
-                config_data.setdefault("custom", {})[k] = v
+                raise ValueError(f"Unknown configuration parameter: {k!r}")
 
     dump_workflow_config(config_data, dest)
     return config_data
@@ -460,7 +473,7 @@ from pyearthmesh.config.workflows import (  # noqa: E402
 )
 from pyearthmesh.config.workflows.base import WorkflowSpec  # noqa: E402
 
-_WORKFLOWS = {
+_WORKFLOWS: dict[str, Any] = {
     "healpix": HealpixWorkflow,
     "isea": ISEAWorkflow,
     "latlon": LatLonWorkflow,
@@ -556,24 +569,65 @@ def compile_workflow(spec_or_config):
     raise TypeError("Expected a workflow spec, config dictionary, or path")
 
 
-def create_workflow(config_or_path):
+def _apply_overrides(
+    config: dict[str, Any], overrides: dict[str, Any]
+) -> dict[str, Any]:
+    """Apply in-memory kwargs overrides without mutating files on disk."""
+    import copy
+
+    updated = copy.deepcopy(config)
+    for k, v in overrides.items():
+        if v is None:
+            continue
+        if k in updated and isinstance(updated[k], dict) and isinstance(v, dict):
+            updated[k].update(v)
+            continue
+        matched = False
+        for section in (
+            "workflow",
+            "resolutions",
+            "flags",
+            "paths",
+            "region",
+            "features",
+            "jigsaw",
+        ):
+            if (
+                section in updated
+                and isinstance(updated[section], dict)
+                and k in updated[section]
+            ):
+                updated[section][k] = v
+                matched = True
+                break
+        if not matched:
+            raise ValueError(f"Unknown override parameter: {k!r}")
+    return updated
+
+
+def create_workflow(config_or_path, **kwargs: Any):
     """Build the workflow object for a loaded config dict or a YAML file path.
 
     Args:
         config_or_path (dict | str | Path): Either an already-loaded config
             (as returned by ``load_workflow_config``), a path to a workflow
             YAML file, or a directory containing a workflow configuration.
+        **kwargs: Optional in-memory configuration overrides.
 
     Returns:
         BaseWorkflow: An instantiated workflow object with its case built.
 
     Raises:
-        ValueError: If ``workflow.mesh_type`` has no registered workflow class.
+        ValueError: If ``workflow.mesh_type`` has no registered workflow class
+            or an unknown override parameter is passed.
     """
     if isinstance(config_or_path, (str, Path)):
         config = load_workflow_config(config_or_path)
     else:
         config = config_or_path
+
+    if kwargs:
+        config = _apply_overrides(config, kwargs)
 
     mesh_type = str(config.get("workflow", {}).get("mesh_type", "")).lower()
     if mesh_type not in _WORKFLOWS:
@@ -584,8 +638,8 @@ def create_workflow(config_or_path):
     return _WORKFLOWS[mesh_type](config)
 
 
-def load_configuration(filename: str | Path):
+def load_configuration(filename: str | Path, **kwargs: Any):
     """Load a YAML configuration file and return an instantiated workflow object."""
     if not isinstance(filename, (str, Path)):
         raise TypeError("filename must be a path string or Path")
-    return create_workflow(filename)
+    return create_workflow(filename, **kwargs)

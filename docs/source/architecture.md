@@ -15,9 +15,10 @@ PyEarthMesh is built around five core design principles:
    - **Compiler Boundary**: [`compile_workflow()`](../../pyearthmesh/config/config_manager.py) lowers high-level intent into the specific parameter vocabulary, units, and flags required by low-level mesh generators.
    - **Tier 2 (Backend Execution)**: Runtime adapters (`MeshCase`, `MPASCase`, etc.) orchestrate validation, coastline/boundary preprocessing, binary workspace setup, and mesh generation.
 
-2. **Single Owner of Mesh State & Validation**:
-   - Upstream orchestrators such as `pyflowline` keep only domain-specific attributes (e.g., flowline/basin state) and pass a mesh configuration dictionary (`aConfig_mesh`) into `pyearthmesh` via `MeshCase` or `generate_mesh()`.
-   - `pyearthmesh` owns mesh-type normalization (`resolve_mesh_type()`), parameter checking (`check_mesh_parameters()`), derived intermediate paths (`*_boundary.geojson`), external binary setup (`setup_mesh_binaries()`), and nested JIGSAW configuration.
+2. **Single Owner of Mesh State, Config & Validation**:
+   - `pyearthmesh_<region>_<mesh>.yaml` is standalone-runnable in `pyearthmesh` and is composed via `paths.mesh` or `paths.mesh_configuration` from `pyflowline` (and transitively via `paths.flowline` from `pyhexwatershed`).
+   - Upstream orchestrators (`pyflowline`, `pyhexwatershed`) keep only their own domain attributes (flowline/basin or watershed/DEM state) and delegate mesh state to `MeshCase`; runtime-shared fields (`iFlag_standalone`, `sJob`, `sRegion`, `sWorkspace_output`, `iMesh_type`, `sMesh_type`) are overridden in memory without mutating `mesh.yaml` on disk.
+   - `pyearthmesh` owns `DEFAULT_MESH_CONFIG`, mesh-type normalization (`resolve_mesh_type()`), parameter checking (`check_mesh_parameters()`), derived intermediate paths (`*_boundary.geojson`), external binary setup (`setup_mesh_binaries()`), and nested JIGSAW configuration.
 
 3. **Unified Coastline & Land-Ocean Mask Interface**:
    - `sFilename_coastline_boundary` is the canonical coastline/land polygon vector path; `naturalearth_land` is supported as a local Natural Earth source path inside `aConfig_preprocessing` (legacy `sFilename_land_vector`, `land_vector_in`, and `land_vector` are removed).
@@ -41,9 +42,9 @@ PyEarthMesh is built around five core design principles:
 ```mermaid
 flowchart TD
     subgraph Upstream ["Upstream Callers / Frontend"]
-        YAML["workflow_config.yaml"]
+        YAML["pyearthmesh_<region>_<mesh>.yaml"]
         Spec["WorkflowSpec (In-Memory)"]
-        Caller["pyflowline / pyhexwatershed\n(passes aConfig_mesh)"]
+        Caller["pyflowline / pyhexwatershed\n(paths.mesh / paths.mesh_configuration)"]
     end
 
     subgraph Config ["pyearthmesh.config"]
@@ -180,9 +181,15 @@ Organized into five focused subpackages:
 4. Validate & Execute        case.check_parameters() -> case.setup() -> case.run()
 ```
 
-### B. Upstream Orchestrator Lifecycle (e.g. `pyflowline` -> `MeshCase`)
+### B. Upstream Orchestrator Lifecycle (e.g. `pyhexwatershed` -> `pyflowline` -> `MeshCase`)
 ```text
-1. Pass Mesh Dict            MeshCase(aConfig_mesh)
+0. Compose Mesh YAML         pyflowline loads paths.mesh / paths.mesh_configuration
+           │                 via pyearthmesh.config.config_manager.load_workflow_config()
+           │                 and compiles via pyearthmesh.compile_workflow()
+           ▼
+1. Pass Mesh Dict            MeshCase(mesh_config)
+           │                 ├── Overrides runtime-shared fields in memory (iFlag_standalone,
+           │                 │   sJob, sRegion, sWorkspace_output, iMesh_type, sMesh_type)
            │                 └── Normalizes sMesh_type / iMesh_type & derives output GeoJSON paths
            ▼
 2. Validate Parameters       mesh_case.check_parameters()
@@ -202,6 +209,9 @@ Organized into five focused subpackages:
 ---
 
 ## 5. Related Documentation
-- [config_manager_architecture.md](config_manager_architecture.md) — Two-tier YAML compiler details.
+- [config_manager_architecture.md](config_manager_architecture.md) — Two-tier YAML compiler and `BaseMeshConfig` registry details.
+- [PyHexWatershed Unified YAML Configuration Architecture](../../../pyhexwatershed/docs/source/yaml_configuration_architecture.md) — End-to-end 3-layer YAML schema (`pyhexwatershed` → `pyflowline` → `pyearthmesh`).
+- [PyHexWatershed Architecture Reference](../../../pyhexwatershed/docs/source/architecture.md) — Top-level watershed orchestration and C++ solver boundary.
+- [PyFlowline Architecture Reference](../../../pyflowline/docs/source/architecture.md) — River network and basin orchestration.
 - [mpas_mesh_generation.md](mpas_mesh_generation.md) — MPAS / JIGSAW generation guide.
 - [coastline_interface_matrix.md](../../plans/coastline_interface_matrix.md) — Decision table and mesh-by-mesh coastline support matrix.

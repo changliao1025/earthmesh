@@ -86,7 +86,11 @@ class MPASWorkflow(BaseWorkflow):
 
         model_name = str(execution.get("model", "jigsaw")).lower()
         config["sModel"] = model_name
-        config["iFlag_run_jigsaw"] = 1 if model_name == "jigsaw" else 0
+        flags = spec_data.get("flags", {}) or {}
+        if "run_jigsaw" in flags and flags["run_jigsaw"] is not None:
+            config["iFlag_run_jigsaw"] = 1 if flags["run_jigsaw"] else 0
+        else:
+            config["iFlag_run_jigsaw"] = 1 if model_name == "jigsaw" else 0
 
         coastline = bool(features.get("coastline", False))
         config["iFlag_geom_coastline"] = coastline
