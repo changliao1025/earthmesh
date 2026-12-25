@@ -342,19 +342,31 @@ def dump_workflow_config(
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    # Clean serializable dictionary: exclude internal 'config_file' and convert Path to str
-    export_dict: dict[str, Any] = {}
-    for section, sec_data in config.items():
-        if section == "config_file":
-            continue
-        if isinstance(sec_data, dict):
-            export_dict[section] = {
-                k: str(v) if isinstance(v, Path) else v for k, v in sec_data.items()
+    # Clean serializable dictionary: exclude internal/bulky raw geometry keys and convert Path to str
+    _skip_keys = {
+        "config_file",
+        "pBoundary_wkt",
+        "pBoundary",
+        "pBoundary_polygon",
+        "pProjection_model",
+        "pProjection_reference",
+    }
+
+    def _clean(obj: Any) -> Any:
+        if isinstance(obj, Path):
+            return str(obj)
+        if isinstance(obj, dict):
+            return {
+                k: _clean(v)
+                for k, v in obj.items()
+                if k not in _skip_keys
+                and not (k == "wkt" and isinstance(v, str) and len(v) > 200)
             }
-        else:
-            export_dict[section] = (
-                str(sec_data) if isinstance(sec_data, Path) else sec_data
-            )
+        if isinstance(obj, list):
+            return [_clean(v) for v in obj]
+        return obj
+
+    export_dict = _clean(config)
 
     try:
         import yaml
@@ -364,7 +376,7 @@ def dump_workflow_config(
             "Please install pyyaml with `pip install pyyaml`."
         ) from exc
     with dest.open("w", encoding="utf-8") as f:
-        yaml.safe_dump(export_dict, f, sort_keys=False, default_flow_style=False)
+        yaml.safe_dump(export_dict, f, sort_keys=True, default_flow_style=False)
 
 
 def create_configuration(
