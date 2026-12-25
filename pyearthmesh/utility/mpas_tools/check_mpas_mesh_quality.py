@@ -1,9 +1,13 @@
-"""Diagnostic utilities for validating MPAS NetCDF meshes (raw or culled).
+"""Topology quality checks and summary statistics for MPAS NetCDF meshes.
 
-Designed to catch degenerate topology that causes ``MpasMeshConverter.x`` to
-fail during ``Order vertices on cell.`` (for example,
-``vector::_M_range_check: __n (which is 0) >= this->size() (which is 0)``)
-after ``MpasCellCuller.x`` removes cells along a complex boundary.
+Designed to:
+1. Catch degenerate topology that causes ``MpasMeshConverter.x`` to fail during
+   ``Order vertices on cell.`` (for example,
+   ``vector::_M_range_check: __n (which is 0) >= this->size() (which is 0)``)
+   after ``MpasCellCuller.x`` removes cells along a complex boundary.
+2. Report geometric and topological summary statistics (cell counts, extent,
+   ``areaCell``, ``sqrt(areaCell)``, ``dcEdge``, ``dvEdge``, and
+   ``nEdgesOnCell`` distribution).
 """
 
 from __future__ import annotations
@@ -22,6 +26,26 @@ _MAX_SAMPLE_IDS = 10
 def _sample_ids(mask: np.ndarray, limit: int = _MAX_SAMPLE_IDS) -> list[int]:
     """Return up to ``limit`` 1-based entity IDs where ``mask`` is True."""
     return [int(idx) + 1 for idx in np.flatnonzero(mask)[:limit]]
+
+
+def _summary_stats(values: np.ndarray) -> dict[str, float] | None:
+    """Compute min/max/mean/median on finite positive entries."""
+    arr = np.asarray(values, dtype=np.float64)
+    valid = arr[np.isfinite(arr) & (arr > 0.0)]
+    if valid.size == 0:
+        return None
+    return {
+        "min": float(valid.min()),
+        "max": float(valid.max()),
+        "mean": float(valid.mean()),
+        "median": float(np.median(valid)),
+    }
+
+
+def _to_lon_180(lon_rad: np.ndarray) -> np.ndarray:
+    """Convert radians to degrees in [-180, 180]."""
+    lon_deg = np.asarray(lon_rad, dtype=np.float64) * (180.0 / np.pi)
+    return np.where(lon_deg > 180.0, lon_deg - 360.0, lon_deg)
 
 
 def check_mpas_mesh_quality(
@@ -208,12 +232,119 @@ def check_mpas_mesh_quality(
     }
 
     if verbose:
-        _print_report(report)
+        _print_quality_report(report)
 
     return report
 
 
-def _print_report(report: dict[str, Any]) -> None:
+def get_mesh_stats(
+    mesh_path: str | Path,
+    verbose: bool = False,
+) -> dict[str, Any]:
+    """Compute geometric and topological statistics for an MPAS NetCDF mesh.
+
+    Parameters
+    ----------
+    mesh_path : str or pathlib.Path
+        Path to the MPAS NetCDF mesh file.
+    verbose : bool, optional
+        If True, print a formatted summary table. Default is False.
+
+    Returns
+    -------
+    dict[str, Any]
+        Dictionary of mesh dimensions, spatial extent, cell area, equivalent
+        cell length (``sqrt(areaCell)``), edge lengths (``dcEdge``, ``dvEdge``),
+        and ``nEdgesOnCell`` counts when those variables are present.
+    """
+    path = Path(mesh_path).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"MPAS mesh file not found: {path}")
+
+    stats: dict[str, Any] = {"mesh_path": str(path)}
+
+    with Dataset(path, mode="r") as ds:
+        ds.set_auto_mask(False)
+
+        for dim_name in ("nCells", "nVertices", "nEdges", "maxEdges", "vertexDegree"):
+            if dim_name in ds.dimensions:
+                stats[dim_name] = int(len(ds.dimensions[dim_name]))
+
+        if hasattr(ds, "on_a_sphere"):
+            stats["on_a_sphere"] = str(getattr(ds, "on_a_sphere")).strip()
+        if hasattr(ds, "sphere_radius"):
+            stats["sphere_radius"] = float(getattr(ds, "sphere_radius"))
+
+        # Spatial extent (prefer cell centers; fall back to vertices)
+        if "lonCell" in ds.variables and "latCell" in ds.variables:
+            lon_deg = _to_lon_180(ds.variables["lonCell"][:])
+            lat_deg = np.asarray(ds.variables["latCell"][:], dtype=np.float64) * (
+                180.0 / np.pi
+            )
+            stats["lonRange"] = (float(np.nanmin(lon_deg)), float(np.nanmax(lon_deg)))
+            stats["latRange"] = (float(np.nanmin(lat_deg)), float(np.nanmax(lat_deg)))
+        elif "lonVertex" in ds.variables and "latVertex" in ds.variables:
+            lon_deg = _to_lon_180(ds.variables["lonVertex"][:])
+            lat_deg = np.asarray(ds.variables["latVertex"][:], dtype=np.float64) * (
+                180.0 / np.pi
+            )
+            stats["lonRange"] = (float(np.nanmin(lon_deg)), float(np.nanmax(lon_deg)))
+            stats["latRange"] = (float(np.nanmin(lat_deg)), float(np.nanmax(lat_deg)))
+
+        # Cell area (m^2) and equivalent cell length sqrt(areaCell) (m)
+        if "areaCell" in ds.variables:
+            area = np.asarray(ds.variables["areaCell"][:], dtype=np.float64)
+            valid_mask = np.isfinite(area) & (area > 0.0)
+            stats.setdefault("nCells", int(area.size))
+            stats["nInvalidAreaCells"] = int((~valid_mask).sum())
+            area_valid = area[valid_mask]
+            if area_valid.size > 0:
+                equiv_len = np.sqrt(area_valid)
+                stats["cellArea"] = {
+                    "min": float(area_valid.min()),
+                    "max": float(area_valid.max()),
+                    "mean": float(area_valid.mean()),
+                    "median": float(np.median(area_valid)),
+                    "total": float(area_valid.sum()),
+                    "totalKm2": float(area_valid.sum() * 1.0e-6),
+                }
+                stats["equivCellLength"] = {
+                    "min": float(equiv_len.min()),
+                    "max": float(equiv_len.max()),
+                    "mean": float(equiv_len.mean()),
+                    "median": float(np.median(equiv_len)),
+                }
+
+        # Actual edge lengths (m) when available
+        if "dcEdge" in ds.variables:
+            dc_stats = _summary_stats(ds.variables["dcEdge"][:])
+            if dc_stats is not None:
+                stats["dcEdge"] = dc_stats
+
+        if "dvEdge" in ds.variables:
+            dv_stats = _summary_stats(ds.variables["dvEdge"][:])
+            if dv_stats is not None:
+                stats["dvEdge"] = dv_stats
+
+        # Polygon degree distribution
+        if "nEdgesOnCell" in ds.variables:
+            ne = np.asarray(ds.variables["nEdgesOnCell"][:], dtype=np.int64)
+            if ne.size > 0:
+                unique, counts = np.unique(ne, return_counts=True)
+                stats["nEdgesOnCell"] = {
+                    "min": int(ne.min()),
+                    "max": int(ne.max()),
+                    "mean": float(ne.mean()),
+                    "counts": {int(u): int(c) for u, c in zip(unique, counts)},
+                }
+
+    if verbose:
+        _print_stats(stats)
+
+    return stats
+
+
+def _print_quality_report(report: dict[str, Any]) -> None:
     """Print a concise human-readable diagnostic summary."""
     print(f"MPAS mesh check: {report['mesh_path']}")
     dims = report["dimensions"]
@@ -239,11 +370,65 @@ def _print_report(report: dict[str, Any]) -> None:
             print(f"    - {issue}")
 
 
+def _print_stats(stats: dict[str, Any]) -> None:
+    """Print a concise summary of MPAS mesh statistics."""
+    print(f"MPAS mesh stats: {stats['mesh_path']}")
+    dims = [
+        f"{k}={stats[k]}"
+        for k in ("nCells", "nVertices", "nEdges", "maxEdges", "vertexDegree")
+        if k in stats
+    ]
+    if dims:
+        print(f"  Dimensions: {', '.join(dims)}")
+    if "lonRange" in stats and "latRange" in stats:
+        lon0, lon1 = stats["lonRange"]
+        lat0, lat1 = stats["latRange"]
+        print(f"  Extent: lon=[{lon0:.3f}, {lon1:.3f}], lat=[{lat0:.3f}, {lat1:.3f}]")
+    if "cellArea" in stats:
+        ca = stats["cellArea"]
+        print(
+            f"  areaCell (km^2): min={ca['min']*1e-6:.3f}, max={ca['max']*1e-6:.3f}, "
+            f"mean={ca['mean']*1e-6:.3f}, median={ca['median']*1e-6:.3f}, "
+            f"total={ca['totalKm2']:,.1f}"
+        )
+    if stats.get("nInvalidAreaCells", 0) > 0:
+        print(f"  Invalid areaCell count: {stats['nInvalidAreaCells']}")
+    if "equivCellLength" in stats:
+        el = stats["equivCellLength"]
+        print(
+            f"  sqrt(areaCell) (km): min={el['min']*1e-3:.3f}, max={el['max']*1e-3:.3f}, "
+            f"mean={el['mean']*1e-3:.3f}, median={el['median']*1e-3:.3f}"
+        )
+    for key, label in (("dcEdge", "dcEdge (km)"), ("dvEdge", "dvEdge (km)")):
+        if key in stats:
+            s = stats[key]
+            print(
+                f"  {label}: min={s['min']*1e-3:.3f}, max={s['max']*1e-3:.3f}, "
+                f"mean={s['mean']*1e-3:.3f}, median={s['median']*1e-3:.3f}"
+            )
+    if "nEdgesOnCell" in stats:
+        ne = stats["nEdgesOnCell"]
+        print(
+            f"  nEdgesOnCell: min={ne['min']}, max={ne['max']}, "
+            f"mean={ne['mean']:.2f}, counts={ne['counts']}"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check MPAS NetCDF mesh (raw or culled) topology and quality."
+        description="Check MPAS NetCDF mesh topology and report summary statistics."
     )
     parser.add_argument("mesh_path", help="Path to MPAS NetCDF mesh file.")
+    parser.add_argument(
+        "--stats-only",
+        action="store_true",
+        help="Only print mesh summary statistics.",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Only run topology quality checks.",
+    )
     parser.add_argument(
         "-q",
         "--quiet",
@@ -251,8 +436,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Suppress summary output; rely on exit code only.",
     )
     args = parser.parse_args(argv)
-    report = check_mpas_mesh_quality(args.mesh_path, verbose=not args.quiet)
-    return 0 if report["is_valid"] else 1
+
+    verbose = not args.quiet
+    is_valid = True
+
+    if not args.stats_only:
+        report = check_mpas_mesh_quality(args.mesh_path, verbose=verbose)
+        is_valid = report["is_valid"]
+
+    if not args.check_only:
+        get_mesh_stats(args.mesh_path, verbose=verbose)
+
+    return 0 if is_valid else 1
 
 
 if __name__ == "__main__":
