@@ -530,7 +530,7 @@ class DGGRIDConfig(BaseMeshConfig):
             # Workspace for intermediate DGGRID files
             "sWorkspace_output": None,  # Working directory for mesh generation
             # Optional boundary shapefile (None = global)
-            "sFilename_boundary": None,  # Boundary shapefile path
+            "sFilename_mesh_boundary": None,  # Boundary shapefile path
             # Region flags
             "iFlag_antarctic": 0,  # Include Antarctic region
             "iFlag_arctic": 0,  # Include Arctic region

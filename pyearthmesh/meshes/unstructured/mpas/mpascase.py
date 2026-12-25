@@ -18,7 +18,7 @@ class mpascase(BaseCase):
     iFlag_save_mesh = 1
     sFilename_land_ocean_mask = None
     sFilename_mesh_boundary = None
-    sFilename_boundary = None
+    sFilename_mesh_boundary = None
     pBoundary_wkt = None
     aConfig_mesh = None
 
@@ -73,13 +73,8 @@ class mpascase(BaseCase):
 
         if "sFilename_mesh_boundary" in aConfig_in:
             self.sFilename_mesh_boundary = aConfig_in["sFilename_mesh_boundary"]
-        elif "sFilename_boundary" in aConfig_in:
-            self.sFilename_mesh_boundary = aConfig_in["sFilename_boundary"]
-        elif "sFilename_boundary_vector" in aConfig_in:
-            self.sFilename_mesh_boundary = aConfig_in["sFilename_boundary_vector"]
         else:
             self.sFilename_mesh_boundary = None
-        self.sFilename_boundary = self.sFilename_mesh_boundary
 
         if "pBoundary_wkt" in aConfig_in:
             self.pBoundary_wkt = aConfig_in["pBoundary_wkt"]
@@ -322,7 +317,7 @@ class mpascase(BaseCase):
 
         Resolution order:
         1. Explicit ``pBoundary_wkt`` in configuration or attribute.
-        2. Vector boundary file (``sFilename_mesh_boundary`` / ``sFilename_boundary``)
+        2. Vector boundary file (``sFilename_mesh_boundary``)
            when ``iFlag_mesh_boundary`` is enabled or vector file is present.
         3. Regional bounding box (``dLongitude_left``, ``dLongitude_right``,
            ``dLatitude_bot``, ``dLatitude_top``) when not a global domain.
@@ -333,7 +328,7 @@ class mpascase(BaseCase):
 
         from pyearthmesh.meshes.generate_mesh import determine_mesh_boundary
 
-        boundary_file = self.sFilename_mesh_boundary or self.sFilename_boundary
+        boundary_file = self.sFilename_mesh_boundary
         wkt, extent = determine_mesh_boundary(
             pBoundary_wkt=self.pBoundary_wkt,
             sFilename_mesh_boundary=boundary_file,

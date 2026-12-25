@@ -47,18 +47,16 @@ class MeshCase(BaseCase):
 
         self._ensure_derived_paths()
 
-    def _ensure_derived_paths(self) -> None:
+    def _ensure_derived_paths(self, overwrite: bool = False) -> None:
         ws_out = self.config.get("sWorkspace_output")
         if ws_out:
             ws_str = str(ws_out)
-            self.config.setdefault(
-                "sFilename_mesh_boundary_geojson",
-                os.path.join(ws_str, "mesh_boundary.geojson"),
-            )
-            self.config.setdefault(
-                "sFilename_coastline_boundary_geojson",
-                os.path.join(ws_str, "coastline_boundary.geojson"),
-            )
+            for key, filename in (
+                ("sFilename_mesh_boundary_geojson", "mesh_boundary.geojson"),
+                ("sFilename_coastline_boundary_geojson", "coastline_boundary.geojson"),
+            ):
+                if overwrite or key not in self.config:
+                    self.config[key] = os.path.join(ws_str, filename)
 
     @property
     def should_preprocess_coastline(self) -> bool:

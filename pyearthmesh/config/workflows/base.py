@@ -225,7 +225,6 @@ class BaseWorkflow(ABC):
 
         native_config["pBoundary_wkt"] = resolved_wkt
         native_config["sFilename_mesh_boundary"] = boundary_file or None
-        native_config["sFilename_boundary"] = boundary_file or None
         native_config["iFlag_mesh_boundary"] = i_flag_mesh_boundary
 
         land_ocean_mask = paths.get("naturalearth_land")

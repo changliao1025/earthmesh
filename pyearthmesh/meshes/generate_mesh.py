@@ -361,11 +361,9 @@ def check_mesh_parameters(
         bool(_extract_param(case_or_config, "iFlag_mesh_boundary", 0))
     )
     pBoundary_wkt = _extract_param(case_or_config, "pBoundary_wkt")
-    sFilename_mesh_boundary = (
-        _extract_param(case_or_config, "sFilename_mesh_boundary")
-        or _extract_param(case_or_config, "sFilename_boundary")
-        or _extract_param(case_or_config, "sFilename_mesh_boundary_geojson")
-    )
+    sFilename_mesh_boundary = _extract_param(
+        case_or_config, "sFilename_mesh_boundary"
+    ) or _extract_param(case_or_config, "sFilename_mesh_boundary_geojson")
 
     raw_land_ocean_mask = _extract_param(case_or_config, "iFlag_land_ocean_mask", None)
     default_preprocess_coastline = (
@@ -794,7 +792,6 @@ def generate_mesh(
         sFilename_mesh_boundary
         or _get("sFilename_mesh_boundary_geojson")
         or _get("sFilename_mesh_boundary")
-        or _get("sFilename_boundary")
     )
     _pBoundary_wkt = pBoundary_wkt or _get("pBoundary_wkt")
 
