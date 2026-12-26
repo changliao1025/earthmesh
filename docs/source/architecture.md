@@ -53,9 +53,8 @@ flowchart TD
     end
 
     subgraph Runtime ["Unified Runtime & Preprocessing"]
-        MC["MeshCase (classes/mesh_case.py)"]
-        GM["generate_mesh.py\ncheck_mesh_parameters\nresolve_mesh_type\nsetup_mesh_binaries\ndetermine_mesh_boundary\ngenerate_mesh"]
-        PB["preprocess_boundaries.py\npreprocess_mesh_coastline\npreprocess_mesh_boundaries\nupdate_jigsaw_river_network"]
+        MC["MeshCase (classes/meshcase.py)\npreprocess() / preprocess_boundaries()\nupdate_river_network() / run()"]
+        GM["generate_mesh.py\ncheck_mesh_parameters\nresolve_mesh_type\nsetup_mesh_binaries\ndetermine_mesh_boundary\nresolve_reference_projection\nset_boundary_based_on_dem\ngenerate_mesh"]
     end
 
     subgraph Engines ["Mesh Engines (pyearthmesh.meshes)"]
@@ -116,8 +115,8 @@ Runtime case adapters, backend configuration registries, and mesh topology primi
 
 | Module / Class | Key Attributes & Methods | Description |
 | :--- | :--- | :--- |
-| [`base_case.py`](../../pyearthmesh/classes/base_case.py) (`BaseCase`) | `setup()`, `run()`, `create_hpc_job()` | Abstract base class standardizing case lifecycle execution across engines. |
-| [`mesh_case.py`](../../pyearthmesh/classes/mesh_case.py) (`MeshCase`) | `check_parameters()`, `preprocess()`, `setup()`, `update_river_network()`, `run()`, `should_preprocess_coastline`, `lake_boundary_vector` | Generic runtime adapter wrapping validation, coastline/boundary preprocessing, binary setup, JIGSAW river-network updates, and `generate_mesh()` across all mesh types. Primary entry point for `pyflowline`. |
+| [`basecase.py`](../../pyearthmesh/classes/basecase.py) (`BaseCase`) | `setup()`, `run()`, `create_hpc_job()` | Abstract base class standardizing case lifecycle execution across engines. |
+| [`meshcase.py`](../../pyearthmesh/classes/meshcase.py) (`MeshCase`) | `check_parameters()`, `preprocess()`, `setup()`, `update_river_network()`, `run()`, `should_preprocess_coastline`, `lake_boundary_vector` | Generic runtime adapter wrapping validation, coastline/boundary preprocessing, binary setup, JIGSAW river-network updates, and `generate_mesh()` across all mesh types. Primary entry point for `pyflowline`. |
 | [`meshcase.py`](../../pyearthmesh/classes/meshcase.py) (`meshcase`) | `sCase`, `sWorkspace_output`, `sFilename_mesh` | Lightweight standalone mesh run case container. |
 | [`meshconfig.py`](../../pyearthmesh/classes/meshconfig.py) | `MPASConfig`, `LatLonConfig`, `HealpixConfig`, `ISEAConfig`, `JigsawConfig` | Backend configuration registries holding native parameter defaults and validation. |
 | [`meshcell.py`](../../pyearthmesh/classes/meshcell.py) (`pymeshcell`) | `lCellID`, `dLongitudeCenter`, `dLatitudeCenter`, `aVertex`, `aEdge`, `aNeighbor` | Core topological cell primitive supporting Voronoi, hexagonal, triangular, and square geometries. |
@@ -132,8 +131,7 @@ Central orchestration entry points and mesh generation engines grouped by geomet
 #### Orchestration & Validation
 | Module | Key Functions & Constants | Description |
 | :--- | :--- | :--- |
-| [`generate_mesh.py`](../../pyearthmesh/meshes/generate_mesh.py) | `MESH_TYPE_MAP`, `MESH_TYPE_TO_ID`, `resolve_mesh_type()`, `check_mesh_parameters()`, `setup_mesh_binaries()`, `determine_mesh_boundary()`, `generate_mesh()` | Single entry point for mesh-type normalization (11 canonical types), parameter validation (with `aConfig_mesh` fallback), `jigsaw`/`dggrid` workspace & binary setup, boundary resolution, and mesh generation. |
-| [`preprocess_boundaries.py`](../../pyearthmesh/meshes/preprocess_boundaries.py) | `preprocess_mesh_coastline()`, `preprocess_mesh_boundaries()`, `update_jigsaw_river_network()`, `get_lake_boundary_vector()`, `resolve_reference_projection()`, `set_boundary_based_on_dem()` | Encapsulates coastline preprocessing, mesh/coastline GeoJSON conversion, DEM-based boundary derivation, spatial reference resolution, and post-simplification JIGSAW river-network updates. |
+| [`generate_mesh.py`](../../pyearthmesh/meshes/generate_mesh.py) | `MESH_TYPE_MAP`, `MESH_TYPE_TO_ID`, `resolve_mesh_type()`, `resolve_reference_projection()`, `set_boundary_based_on_dem()`, `check_mesh_parameters()`, `setup_mesh_binaries()`, `determine_mesh_boundary()`, `generate_mesh()` | Single entry point for mesh-type normalization (11 canonical types), DEM/CRS boundary resolution, parameter validation (with `aConfig_mesh` fallback), `jigsaw`/`dggrid` workspace & binary setup, boundary resolution, and mesh generation. |
 
 #### Structured & DGGS Meshes (`pyearthmesh.meshes.structured`)
 - **Hexagon** (`structured/hexagon`, ID `1`): Projected regular hexagonal grids.
@@ -157,9 +155,10 @@ Organized into five focused subpackages:
 
 | Subpackage | Key Modules & Functions | Description |
 | :--- | :--- | :--- |
-| `coastline/` | [`preprocess.py`](../../pyearthmesh/utility/coastline/preprocess.py) (`preprocess_coastline_and_land_ocean_mask`), [`create_coastline_buffer.py`](../../pyearthmesh/utility/coastline/create_coastline_buffer.py), [`extend_land_mask_to_rivers.py`](../../pyearthmesh/utility/coastline/extend_land_mask_to_rivers.py), `extract_land_meshcells*.py` | Cleans coastlines, removes small islands/internal rings, reconciles land masks with river flowlines, optionally rasterizes masks, and extracts land mesh cells. Falls back to Natural Earth when `sFilename_coastline_boundary` is missing or `None`. |
+| `coastline/` | [`preprocess_coastline.py`](../../pyearthmesh/utility/coastline/preprocess_coastline.py) (`preprocess_coastline_and_land_ocean_mask`, `preprocess_coastline_vector`, `filter_antarctic_polygons`), [`create_coastline_vector_buffer.py`](../../pyearthmesh/utility/coastline/create_coastline_vector_buffer.py), [`create_coastline_raster_buffer.py`](../../pyearthmesh/utility/coastline/create_coastline_raster_buffer.py), [`extend_land_mask_to_rivers.py`](../../pyearthmesh/utility/coastline/extend_land_mask_to_rivers.py), `extract_land_meshcells*.py` | Cleans coastlines, removes small islands/internal rings, reconciles land masks with river flowlines, creates geodesic vector buffers or raster-space buffers with antimeridian fixes, and extracts land mesh cells. Falls back to Natural Earth when `sFilename_coastline_boundary` is missing or `None`. |
+| `preprocess/` | [`river_network.py`](../../pyearthmesh/utility/preprocess/river_network.py) (`preprocess_river_network`), [`polygon_feature.py`](../../pyearthmesh/utility/preprocess/polygon_feature.py) (`preprocess_polygon_feature`), re-exports `preprocess_coastline_and_land_ocean_mask` | Pure, config-free feature preprocessors (minimum edge length conditioning + global spacing rasterization) for river networks, watershed boundaries, lake boundaries, and coastlines. |
 | `conversion/` | [`zarr_io.py`](../../pyearthmesh/utility/conversion/zarr_io.py), [`zarr_config.py`](../../pyearthmesh/utility/conversion/zarr_config.py), [`convert_mesh_formats.py`](../../pyearthmesh/utility/conversion/convert_mesh_formats.py), [`convert_boundary_to_vector.py`](../../pyearthmesh/utility/conversion/convert_boundary_to_vector.py), [`convert_coordinates.py`](../../pyearthmesh/utility/conversion/convert_coordinates.py), `convert_attributes.py`, `convert_vector_to_domain_file.py` | Format conversion between GDAL vectors, NetCDF/domain files, and chunked Zarr (`lz4`/`zstd`), plus coordinate and attribute transformations. |
-| `geometry/` | `mesh_utility.py`, `healpix_zone.py`, `find_minimal_enclosing_polygon.py` | Geometry validity/quality checks, HEALPix zone helpers, and enclosing polygon computation. |
+| `geometry/` | [`enforce_min_edge_length_polygon.py`](../../pyearthmesh/utility/geometry/enforce_min_edge_length_polygon.py), `mesh_utility.py`, `healpix_zone.py`, `find_minimal_enclosing_polygon.py` | Topology-safe geodesic minimum edge length enforcement for polygons, geometry validity/quality checks, HEALPix zone helpers, and enclosing polygon computation. |
 | `mpas_tools/` | `compose.py`, `mpasmsh.py`, `spacing.py` | MPAS mesh composition and spacing utilities. |
 | `potentiometric/` | `calculate_potentiometric.py` | Potentiometric surface calculations on meshes. |
 

@@ -14,10 +14,19 @@ from typing import Any
 
 import numpy as np
 from osgeo import ogr
+from pyearth.gis.gdal.gdal_check_file_type import gdal_check_file_type
+from pyearth.gis.gdal.read.raster.gdal_get_raster_spatial_reference import (
+    gdal_get_raster_spatial_reference_wkt,
+)
+from pyearth.gis.gdal.read.raster.gdal_read_raster_file import gdal_read_raster_file
+from pyearth.gis.gdal.read.vector.gdal_get_vector_spatial_reference import (
+    gdal_get_vector_spatial_reference_wkt,
+)
 from pyearth.gis.spatialref.convert_between_degree_and_meter import (
     degree_to_meter,
     meter_to_degree,
 )
+from pyearth.gis.spatialref.reproject_coordinates import reproject_coordinates
 
 from pyearthmesh.meshes.structured.cubicsphere.create_cubicsphere_mesh import (
     create_cubicsphere_mesh,
@@ -279,6 +288,111 @@ def setup_mesh_binaries(case_or_config: Any) -> dict[str, str]:
     return workspaces
 
 
+def resolve_reference_projection(
+    sFilename_spatial_reference: str,
+    sFilename_raster: str = "",
+    fallback_to_dem: bool = False,
+) -> str | None:
+    """Extract reference projection WKT from a spatial reference raster/vector (or fallback raster).
+
+    Args:
+        sFilename_spatial_reference: Path to a raster or vector file carrying the CRS.
+        sFilename_raster: Optional raster path used when ``fallback_to_dem`` is True.
+        fallback_to_dem: If True and no spatial reference file exists, read CRS from raster.
+
+    Returns:
+        str | None: Projection WKT string, or ``None`` if unavailable.
+    """
+    if sFilename_spatial_reference and os.path.isfile(sFilename_spatial_reference):
+        file_type = gdal_check_file_type(sFilename_spatial_reference)
+        if file_type == "raster":
+            return gdal_get_raster_spatial_reference_wkt(sFilename_spatial_reference)
+        if file_type == "vector":
+            return gdal_get_vector_spatial_reference_wkt(sFilename_spatial_reference)
+    if fallback_to_dem and sFilename_raster and os.path.isfile(sFilename_raster):
+        return gdal_get_raster_spatial_reference_wkt(sFilename_raster)
+    return None
+
+
+def set_boundary_based_on_dem(
+    sFilename_raster: str,
+    pProjection_model: str,
+    dResolution_meter: float | None = None,
+) -> dict[str, float] | None:
+    """Derive domain bounding box, center, and projected corners from a raster.
+
+    Args:
+        sFilename_raster: Path to the raster file.
+        pProjection_model: Target model projection WKT (e.g., EPSG:4326).
+        dResolution_meter: Optional target resolution in meters to convert to degrees.
+
+    Returns:
+        dict[str, float] | None: Dictionary of boundary/corner coordinates (and optional
+        ``dResolution_degree``), or ``None`` if the raster file does not exist.
+    """
+    if not os.path.isfile(sFilename_raster):
+        print("The raster file does not exist!")
+        return None
+
+    dummy = gdal_read_raster_file(sFilename_raster, metadata_only=True)
+    dPixelWidth = dummy["pixelWidth"]
+    pPixelHeight = dummy["pixelHeight"]
+    dOriginX = dummy["originX"]
+    dOriginY = dummy["originY"]
+    nrow = dummy["nrow"]
+    ncolumn = dummy["ncolumn"]
+    pProjection_dem = dummy["projection"]
+
+    dX_lowerleft = dOriginX
+    dY_lowerleft = dOriginY + nrow * pPixelHeight
+    dLongitude_left0, dLatitude_bot0 = reproject_coordinates(
+        dX_lowerleft, dY_lowerleft, pProjection_dem, pProjection_model
+    )
+    dX_upperright = dOriginX + ncolumn * dPixelWidth
+    dY_upperright = dOriginY
+    dLongitude_right0, dLatitude_top0 = reproject_coordinates(
+        dX_upperright, dY_upperright, pProjection_dem, pProjection_model
+    )
+    dX_lowerright = dOriginX + ncolumn * dPixelWidth
+    dY_lowerright = dOriginY + nrow * pPixelHeight
+    dLongitude_right1, dLatitude_bot1 = reproject_coordinates(
+        dX_lowerright, dY_lowerright, pProjection_dem, pProjection_model
+    )
+    dX_upperleft = dOriginX
+    dY_upperleft = dOriginY
+    dLongitude_left1, dLatitude_top1 = reproject_coordinates(
+        dX_upperleft, dY_upperleft, pProjection_dem, pProjection_model
+    )
+
+    dLatitude_top = float(np.max([dLatitude_top0, dLatitude_top1]))
+    dLatitude_bot = float(np.min([dLatitude_bot0, dLatitude_bot1]))
+    dLongitude_left = float(np.min([dLongitude_left0, dLongitude_left1]))
+    dLongitude_right = float(np.max([dLongitude_right0, dLongitude_right1]))
+    dLongitude_mean = 0.5 * (dLongitude_left + dLongitude_right)
+    dLatitude_mean = 0.5 * (dLatitude_bot + dLatitude_top)
+
+    result: dict[str, float] = {
+        "dLatitude_top": dLatitude_top,
+        "dLatitude_bot": dLatitude_bot,
+        "dLongitude_left": dLongitude_left,
+        "dLongitude_right": dLongitude_right,
+        "dLongitude_mean": dLongitude_mean,
+        "dLatitude_mean": dLatitude_mean,
+        "dX_lowerleft": dX_lowerleft,
+        "dY_lowerleft": dY_lowerleft,
+        "dX_upperleft": dX_upperleft,
+        "dY_upperleft": dY_upperleft,
+        "dX_lowerright": dX_lowerright,
+        "dY_lowerright": dY_lowerright,
+    }
+    if dResolution_meter is not None:
+        result["dResolution_degree"] = meter_to_degree(
+            dResolution_meter, dLatitude_mean
+        )
+
+    return result
+
+
 def check_mesh_parameters(
     case_or_config: Any,
     *,
@@ -500,11 +614,6 @@ def check_mesh_parameters(
 
     # Resolve reference projection / DEM boundary for non-global domains
     if iFlag_global == 0:
-        from pyearthmesh.meshes.preprocess_boundaries import (
-            resolve_reference_projection,
-            set_boundary_based_on_dem,
-        )
-
         sFilename_raster = _extract_param(case_or_config, "sFilename_raster", "") or ""
         sFilename_sr = (
             _extract_param(case_or_config, "sFilename_spatial_reference", "") or ""

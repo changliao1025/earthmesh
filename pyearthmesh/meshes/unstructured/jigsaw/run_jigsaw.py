@@ -39,37 +39,46 @@ def compute_mask(
     ncolumn_space,
     nrow_space,
 ):
-    dummy_index = np.where(aData == value)
-    irows, icols = dummy_index
-
-    # If input data dimensions match output grid, use direct indexing
+    # Fast path: input raster matches the unified target spac grid directly
     if aData.shape[0] == nrow_space and aData.shape[1] == ncolumn_space:
-        mask = np.full((nrow_space, ncolumn_space), False, dtype=bool)
-        mask[irows, icols] = True
-    else:
-        # Otherwise, do coordinate transformation
-        # Precompute cell sizes to reduce precision loss
-        dlon_cell = 360.0 / ncolumn_space
-        dlat_cell = 180.0 / nrow_space
+        return aData == value
 
-        # Compute coordinates with reduced accumulation error
-        dLon = dLongitude_upper_left + icols * pixelWidth
-        dLat = dLatitude_upper_left + irows * pixelHeight
+    dlon_cell = 360.0 / ncolumn_space
+    dlat_cell = 180.0 / nrow_space
 
-        # Convert to grid indices using rounding for better precision
-        # North is at iY=0, so latitude inverted
-        iX = np.round((dLon + 180.0) / dlon_cell).astype(int)
-        iY = np.round((90.0 - dLat) / dlat_cell).astype(int)
+    # If the source raster is coarser than the target spac grid on either axis,
+    # map target cell centers back into source pixels so solid masks never develop holes.
+    if aData.shape[0] < nrow_space or aData.shape[1] < ncolumn_space:
+        dLon_target = -180.0 + (np.arange(ncolumn_space) + 0.5) * dlon_cell
+        dLat_target = 90.0 - (np.arange(nrow_space) + 0.5) * dlat_cell
+        iCol_src = np.floor((dLon_target - dLongitude_upper_left) / pixelWidth).astype(
+            int
+        )
+        iRow_src = np.floor((dLat_target - dLatitude_upper_left) / pixelHeight).astype(
+            int
+        )
+        bValid_col = (iCol_src >= 0) & (iCol_src < aData.shape[1])
+        bValid_row = (iRow_src >= 0) & (iRow_src < aData.shape[0])
+        iCol_clamped = np.clip(iCol_src, 0, aData.shape[1] - 1)
+        iRow_clamped = np.clip(iRow_src, 0, aData.shape[0] - 1)
+        mask = aData[np.ix_(iRow_clamped, iCol_clamped)] == value
+        if not np.all(bValid_row):
+            mask[~bValid_row, :] = False
+        if not np.all(bValid_col):
+            mask[:, ~bValid_col] = False
+        return mask
 
-        # Ensure indices are within range
-        iX = np.clip(iX, 0, ncolumn_space - 1)
-        iY = np.clip(iY, 0, nrow_space - 1)
+    # Source raster is finer than the target spac grid: forward OR-projection
+    # using pixel centers so thin 1-pixel features (e.g. rivers) are preserved.
+    irows, icols = np.where(aData == value)
+    dLon = dLongitude_upper_left + (icols + 0.5) * pixelWidth
+    dLat = dLatitude_upper_left + (irows + 0.5) * pixelHeight
 
-        # Create a mask with the same shape as the grid
-        mask = np.full((nrow_space, ncolumn_space), False, dtype=bool)
-        # Use 2D indexing to set the mask
-        mask[iY, iX] = True
+    iX = np.clip(np.floor((dLon + 180.0) / dlon_cell).astype(int), 0, ncolumn_space - 1)
+    iY = np.clip(np.floor((90.0 - dLat) / dlat_cell).astype(int), 0, nrow_space - 1)
 
+    mask = np.full((nrow_space, ncolumn_space), False, dtype=bool)
+    mask[iY, iX] = True
     return mask
 
 
@@ -208,15 +217,15 @@ def run_jigsaw(
         aConfig_in = JigsawConfig().get_default_config()
 
     if aConfig_in is not None:
-        if "ncolumn_space" in aConfig_in:
-            ncolumn_space = aConfig_in["ncolumn_space"]
+        if aConfig_in.get("ncolumn_space") is not None:
+            ncolumn_space = int(aConfig_in["ncolumn_space"])
         else:
-            ncolumn_space = 360  # 1 degree spacing
+            ncolumn_space = None
 
-        if "nrow_space" in aConfig_in:
-            nrow_space = aConfig_in["nrow_space"]
+        if aConfig_in.get("nrow_space") is not None:
+            nrow_space = int(aConfig_in["nrow_space"])
         else:
-            nrow_space = 180  # 1 degree spacing
+            nrow_space = None
 
         if "dSpac_value" in aConfig_in:
             dSpac_value = aConfig_in["dSpac_value"]
@@ -577,6 +586,8 @@ def run_jigsaw(
             pixelHeight = dummy["pixelHeight"]  # 30/3600.0
             pixelWidth = dummy["pixelWidth"]
             missingValue = dummy["missingValue"]
+            if ncolumn_space is None or nrow_space is None:
+                nrow_space, ncolumn_space = aData_river_network.shape
             aRiver_network_mask = compute_mask(
                 aData_river_network,
                 1,
@@ -587,11 +598,6 @@ def run_jigsaw(
                 ncolumn_space,
                 nrow_space,
             )
-            # we need to downsample the mask if the resolution is too high
-            if ncolumn_space > 40000 and nrow_space > 20000:
-                aRiver_network_mask = coarsen_mask(aRiver_network_mask, down=4)
-                nrow_space = aRiver_network_mask.shape[0]
-                ncolumn_space = aRiver_network_mask.shape[1]
 
             if iFlag_spac_coastline:
                 sFilename_coastline_raster = aConfig_in["sFilename_coastline_raster"]
@@ -641,6 +647,8 @@ def run_jigsaw(
                 pixelHeight = dummy["pixelHeight"]  # 30/3600.0
                 pixelWidth = dummy["pixelWidth"]
                 missingValue = dummy["missingValue"]
+                if ncolumn_space is None or nrow_space is None:
+                    nrow_space, ncolumn_space = aLand_ocean_mask.shape
                 aCoastline_mask = compute_mask(
                     aLand_ocean_mask,
                     1,
@@ -651,15 +659,14 @@ def run_jigsaw(
                     ncolumn_space,
                     nrow_space,
                 )
-                # we need to downsample the mask if the resolution is too high
-                if ncolumn_space > 40000 and nrow_space > 20000:
-                    aCoastline_mask = coarsen_mask(aCoastline_mask, down=4)
-                    nrow_space = aCoastline_mask.shape[0]
-                    ncolumn_space = aCoastline_mask.shape[1]
             else:
                 print(
                     "You need to provide either coastline or river network to set the base spacing"
                 )
+
+        if ncolumn_space is None or nrow_space is None:
+            ncolumn_space = 360
+            nrow_space = 180
 
         # the high resolution grid
         xgrid_high = np.linspace(-1.0 * np.pi, +1.0 * np.pi, ncolumn_space)
@@ -884,6 +891,9 @@ def run_jigsaw(
         spac.slope = np.full(spac.value.shape, dhdx_lim, dtype=spac.REALS_t)
         pass
     else:
+        if ncolumn_space is None or nrow_space is None:
+            ncolumn_space = 360
+            nrow_space = 180
         spac.mshID = spac_mshID
         spac.radii = np.full(3, FULL_SPHERE_RADIUS, dtype=spac.REALS_t)
         xgrid_low = np.linspace(-1.0 * np.pi, +1.0 * np.pi, ncolumn_space)

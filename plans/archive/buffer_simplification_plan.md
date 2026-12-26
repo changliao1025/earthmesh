@@ -1,7 +1,7 @@
 # Buffer Zone Simplification Plan
 
 > **Status: COMPLETED (ARCHIVED)**
-> - **Implemented in:** [`create_coastline_buffer`](../../pyearthmesh/utility/create_coastline_buffer.py) with `iFlag_simplify_in=1`.
+> - **Implemented in:** [`create_coastline_vector_buffer`](../../pyearthmesh/utility/create_coastline_vector_buffer.py) with `iFlag_simplify_in=1`.
 > - **Underlying helper:** `create_buffer_zone_polygon_file(..., iFlag_simplify=...)` via `pyearthbuffer`.
 > - **Commit:** `0282412` (*enhance buffer*).
 
@@ -314,9 +314,9 @@ When `iFlag_simplify == 2` (filtered):
 
 #### 7. Integration Points
 
-##### In [`create_coastline_buffer.py`](pyearthmesh/utility/create_coastline_buffer.py)
+##### In [`create_coastline_vector_buffer.py`](pyearthmesh/utility/create_coastline_vector_buffer.py)
 ```python
-def create_coastline_buffer(
+def create_coastline_vector_buffer(
     dThreshold_area_island,
     dDistance_buffer_meter,
     sFilename_out,
@@ -340,7 +340,7 @@ def create_coastline_buffer(
 
 ##### In example script
 ```python
-create_coastline_buffer(
+create_coastline_vector_buffer(
     dThreshold_area_island,
     dDistance_buffer_meter,
     sFilename_out,
@@ -440,7 +440,7 @@ def test_remove_overlapping():
 ```python
 def test_coastline_buffer_simplified():
     """Test coastline buffer with simplification."""
-    result = create_coastline_buffer(
+    result = create_coastline_vector_buffer(
         dThreshold_area_island=1e6,
         dDistance_buffer_meter=5000,
         sFilename_out='test_output.geojson',
@@ -498,7 +498,7 @@ def visualize_buffer_comparison(original, individual, simplified):
 - Fine-tune clustering parameters
 
 ### Phase 4: Integration and Documentation
-- Update [`create_coastline_buffer()`](pyearthmesh/utility/create_coastline_buffer.py)
+- Update [`create_coastline_vector_buffer()`](pyearthmesh/utility/create_coastline_vector_buffer.py)
 - Update example scripts
 - Add comprehensive documentation
 - Create user guide with examples
@@ -527,11 +527,11 @@ def visualize_buffer_comparison(original, individual, simplified):
    - Add simplification functions
    - Update output writing logic
 
-2. **[`pyearthmesh/utility/create_coastline_buffer.py`](pyearthmesh/utility/create_coastline_buffer.py)**
+2. **[`pyearthmesh/utility/create_coastline_vector_buffer.py`](pyearthmesh/utility/create_coastline_vector_buffer.py)**
    - Add `iFlag_simplify_in` parameter
    - Pass through to `create_buffer_zone_polygon_file()`
 
-3. **[`examples/create_coastline_buffer_file.py`](examples/create_coastline_buffer_file.py)**
+3. **[`examples/create_coastline_vector_buffer_file.py`](examples/create_coastline_vector_buffer_file.py)**
    - Demonstrate use of `iFlag_simplify_in`
    - Show comparison of different options
 

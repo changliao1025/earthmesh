@@ -105,6 +105,8 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
     "flags": {
         "global": False,
         "mesh_boundary": False,
+        "land_ocean_mask": False,
+        "preprocess_coastline": True,
         "save_mesh": True,
         "visualization": False,
         "rotation": False,
@@ -120,15 +122,10 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "region_geometry": "",
         "dam_vector": "",
         "city_vector": "",
-        "city_raster": "",
         "river_network_vector": "",
-        "river_network_raster": "",
         "coastline_vector": "",
-        "coastline_raster": "",
         "watershed_boundary_vector": "",
-        "watershed_boundary_raster": "",
         "lake_boundary_vector": "",
-        "lake_boundary_raster": "",
         "naturalearth_land": "",
         "spatial_reference": "",
         "output_mesh": "",
@@ -160,8 +157,8 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "create_directory": True,
         "hours": 5,
         "slurm": "slurm",
-        "ncolumn_space": 360,
-        "nrow_space": 180,
+        "ncolumn_space": None,
+        "nrow_space": None,
         "iFlag_geom": False,
         "iFlag_spac": False,
         "iFlag_init": False,
@@ -202,6 +199,31 @@ DEFAULT_CONFIG: dict[str, dict[str, Any]] = {
         "mesh_kern": "delfront",
         "optm_kern": "odt+dqdx",
         "geom_feat": True,
+    },
+    "preprocessing": {
+        "ocean_km": None,
+        "land_km": None,
+        "coastline_km": None,
+        "island_area_multiplier": 10.0,
+        "naturalearth_resolution": "110m",
+        "naturalearth_land": None,
+        "region_geometry": None,
+        "river_network_vector": None,
+        "remove_internal_rings": True,
+        "antarctic": False,
+        "reconcile_rivers": True,
+        "min_edge_length_river_network": None,
+        "min_edge_length_river_mode": "all",
+        "min_edge_length_coastline": None,
+        "min_edge_length_watershed_boundary": None,
+        "min_edge_length_lake_boundary": None,
+        "rasterize": False,
+        "raster_buffer_pixel": 1,
+        "buffer_vector": False,
+        "vector_buffer_meter": None,
+        "simplify_vector_buffer": True,
+        "keep_intermediate": True,
+        "force": False,
     },
 }
 
@@ -455,6 +477,7 @@ def create_configuration(
                 "paths",
                 "region",
                 "features",
+                "preprocessing",
             ):
                 if k in config_data[section]:
                     config_data[section][k] = v
@@ -537,6 +560,7 @@ def _workflow_spec_from_config(config: dict[str, Any], mesh_type: str) -> Workfl
                     "simplify_hydrosheds_river_network", False
                 ),
             },
+            "preprocessing": config.get("preprocessing", {}) or {},
         }
     )
 
@@ -603,6 +627,7 @@ def _apply_overrides(
             "region",
             "features",
             "jigsaw",
+            "preprocessing",
         ):
             if (
                 section in updated

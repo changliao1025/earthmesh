@@ -163,6 +163,135 @@ def inject_edge_tags(mesh):
     return
 
 
+def enforce_spherical_delaunay(mesh, max_passes=20, tol=1e-12):
+    """Flip unconstrained non-Delaunay interior edges on a spherical JIGSAW mesh.
+
+    On a unit sphere, an interior edge ``(a, b)`` shared by CCW outward triangles
+    ``(a, b, c)`` and ``(b, a, d)`` violates the spherical Delaunay condition
+    when ``d`` lies strictly inside the spherical circumcircle of ``(a, b, c)``,
+    i.e. ``dot(cross(b - a, c - a), d - a) > 0``.
+
+    Constrained edges listed in ``mesh.edge2`` are never flipped.
+
+    Parameters
+    ----------
+    mesh : jigsaw_msh_t
+        A spherical JIGSAW mesh object (``vert3`` and ``tria3`` populated).
+        Modified in-place.
+    max_passes : int, optional
+        Maximum number of vectorized flip passes. Default is 20.
+    tol : float, optional
+        Relative tolerance on the spherical in-circle determinant. Default is 1e-12.
+
+    Returns
+    -------
+    int
+        Total number of unconstrained edges flipped.
+    """
+    if (
+        getattr(mesh, "vert3", None) is None
+        or mesh.vert3.size == 0
+        or getattr(mesh, "tria3", None) is None
+        or mesh.tria3.size == 0
+    ):
+        return 0
+
+    pts = np.asarray(mesh.vert3["coord"], dtype=np.float64)
+    norms = np.linalg.norm(pts, axis=1, keepdims=True)
+    pts = pts / np.where(norms > 0.0, norms, 1.0)
+    tris = np.asarray(mesh.tria3["index"], dtype=np.int64).copy()
+    n_pts = len(pts)
+    n_tris = len(tris)
+    if n_tris < 2:
+        return 0
+
+    # Normalize to consistent outward CCW winding for the in-circle test,
+    # then restore original winding convention at the end.
+    p0, p1, p2 = pts[tris[:, 0]], pts[tris[:, 1]], pts[tris[:, 2]]
+    dots = np.einsum("ij,ij->i", np.cross(p1 - p0, p2 - p0), p0)
+    was_inward = int((dots < 0).sum()) > int((dots >= 0).sum())
+    neg = dots < 0
+    if neg.any():
+        tris[neg, 1], tris[neg, 2] = tris[neg, 2].copy(), tris[neg, 1].copy()
+
+    constrained = set()
+    if getattr(mesh, "edge2", None) is not None and mesh.edge2.size > 0:
+        e2 = np.asarray(mesh.edge2["index"], dtype=np.int64)
+        u = np.minimum(e2[:, 0], e2[:, 1])
+        v = np.maximum(e2[:, 0], e2[:, 1])
+        constrained = {(int(a) * n_pts + int(b)) for a, b in zip(u, v)}
+
+    total_flips = 0
+    for _ in range(max_passes):
+        edges_u = np.concatenate([tris[:, 0], tris[:, 1], tris[:, 2]])
+        edges_v = np.concatenate([tris[:, 1], tris[:, 2], tris[:, 0]])
+        edges_opp = np.concatenate([tris[:, 2], tris[:, 0], tris[:, 1]])
+        edges_tri = np.tile(np.arange(n_tris, dtype=np.int64), 3)
+
+        emin = np.minimum(edges_u, edges_v)
+        emax = np.maximum(edges_u, edges_v)
+        keys = emin * n_pts + emax
+        order = np.argsort(keys)
+        keys_s = keys[order]
+
+        # Match interior edges (appear consecutively twice after sorting)
+        same = keys_s[:-1] == keys_s[1:]
+        idx1 = order[:-1][same]
+        idx2 = order[1:][same]
+        edge_keys = keys_s[:-1][same]
+
+        ta = edges_u[idx1]
+        tb = edges_v[idx1]
+        tc = edges_opp[idx1]
+        td = edges_opp[idx2]
+        pa, pb, pc, pd = pts[ta], pts[tb], pts[tc], pts[td]
+        n1 = np.cross(pb - pa, pc - pa)
+        n1_norm = np.linalg.norm(n1, axis=1)
+        incircle = np.einsum("ij,ij->i", n1, pd - pa)
+        bad_idx = np.where(incircle > tol * n1_norm)[0]
+        if bad_idx.size == 0:
+            break
+
+        existing_edges = set(keys_s.tolist())
+        used_tris = set()
+        flips_this_pass = 0
+        for k in bad_idx:
+            ek = int(edge_keys[k])
+            if ek in constrained:
+                continue
+            t1 = int(edges_tri[idx1[k]])
+            t2 = int(edges_tri[idx2[k]])
+            if t1 in used_tris or t2 in used_tris:
+                continue
+            a, b, c, d = int(ta[k]), int(tb[k]), int(tc[k]), int(td[k])
+            if c == d:
+                continue
+            new_key = min(c, d) * n_pts + max(c, d)
+            if new_key in existing_edges:
+                continue
+            na = np.cross(pts[d] - pts[a], pts[c] - pts[a])
+            nb = np.cross(pts[c] - pts[b], pts[d] - pts[b])
+            if np.dot(na, pts[a]) <= 0.0 or np.dot(nb, pts[b]) <= 0.0:
+                continue
+            tris[t1] = (a, d, c)
+            tris[t2] = (b, c, d)
+            used_tris.add(t1)
+            used_tris.add(t2)
+            existing_edges.add(new_key)
+            flips_this_pass += 1
+
+        total_flips += flips_this_pass
+        if flips_this_pass == 0:
+            break
+
+    if total_flips > 0:
+        if was_inward:
+            tris[:, 1], tris[:, 2] = tris[:, 2].copy(), tris[:, 1].copy()
+        mesh.tria3["index"] = tris.astype(mesh.tria3["index"].dtype)
+
+    return total_flips
+
+
 def jigsaw_mesh_to_netcdf(mesh, output_name, on_sphere, sphere_radius=None):
     """
     Converts mesh data defined in JIGSAW format to MPAS NetCDF format
@@ -205,13 +334,13 @@ def jigsaw_mesh_to_netcdf(mesh, output_name, on_sphere, sphere_radius=None):
 
     # Create cell variables and sphere_radius
     if mesh.vert3.size > 0:
-        xCell_full = mesh.vert3["coord"][:, 0]
-        yCell_full = mesh.vert3["coord"][:, 1]
-        zCell_full = mesh.vert3["coord"][:, 2]
+        xCell_full = np.asarray(mesh.vert3["coord"][:, 0], dtype=np.float64).copy()
+        yCell_full = np.asarray(mesh.vert3["coord"][:, 1], dtype=np.float64).copy()
+        zCell_full = np.asarray(mesh.vert3["coord"][:, 2], dtype=np.float64).copy()
     else:
-        xCell_full = mesh.vert2["coord"][:, 0]
-        yCell_full = mesh.vert2["coord"][:, 1]
-        zCell_full = np.zeros(nCells, dtype=float)
+        xCell_full = np.asarray(mesh.vert2["coord"][:, 0], dtype=np.float64).copy()
+        yCell_full = np.asarray(mesh.vert2["coord"][:, 1], dtype=np.float64).copy()
+        zCell_full = np.zeros(nCells, dtype=np.float64)
 
     for cells in [xCell_full, yCell_full, zCell_full]:
         assert cells.shape[0] == nCells, (
@@ -220,10 +349,22 @@ def jigsaw_mesh_to_netcdf(mesh, output_name, on_sphere, sphere_radius=None):
     if on_sphere:
         grid.on_a_sphere = "YES"
         grid.sphere_radius = sphere_radius
-        # convert from km to meters
-        xCell_full *= 1e3
-        yCell_full *= 1e3
-        zCell_full *= 1e3
+        # Project cell centers onto the exact sphere of radius sphere_radius (meters)
+        # so radial drift from JIGSAW does not tilt triangle planes or invert circumcenters.
+        radii = np.sqrt(xCell_full**2 + yCell_full**2 + zCell_full**2)
+        valid_r = radii > 0.0
+        scale = np.where(valid_r, sphere_radius / np.where(valid_r, radii, 1.0), 1.0)
+        xCell_full *= scale
+        yCell_full *= scale
+        zCell_full *= scale
+
+        # Flip any unconstrained non-Delaunay interior edges before computing circumcenters
+        n_flips = enforce_spherical_delaunay(mesh)
+        if n_flips > 0:
+            print(
+                f"Flipped {n_flips} unconstrained non-Delaunay spherical edge(s) "
+                "before MPAS conversion."
+            )
     else:
         grid.on_a_sphere = "NO"
         grid.sphere_radius = 0.0

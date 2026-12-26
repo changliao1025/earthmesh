@@ -16,7 +16,7 @@ This document defines how the connected coastline parameters interact across all
 |---|---|---|
 | `iFlag_global` | — | Global (`1`) vs. regional (`0`) domain. |
 | `iFlag_land_ocean_mask` | — | Master switch for land-ocean / coastline masking (`0` = disabled, `1` = enabled). |
-| `iFlag_preprocess_coastline` | — | Whether `pyearthmesh` should run [preprocess_coastline_and_land_ocean_mask()](file:///Users/changliao/workspace/python/pyearthmesh/pyearthmesh/utility/coastline/preprocess.py#L35-L213) to clean/reconcile the coastline vector (and optional raster). |
+| `iFlag_preprocess_coastline` | — | Whether `pyearthmesh` should run [preprocess_coastline_and_land_ocean_mask()](file:///Users/changliao/workspace/python/pyearthmesh/pyearthmesh/utility/coastline/preprocess_coastline.py) to clean/reconcile the coastline vector (and optional raster). |
 | `sFilename_coastline_boundary` | `sFilename_land_ocean_mask`, `sFilename_coastline_boundary_geojson` | Single unified path to any coastline/land polygon source (Natural Earth, HydroSHEDS, custom file). Used directly when `iFlag_preprocess_coastline = 0`, or as input to preprocessing when `iFlag_preprocess_coastline = 1`. **Never falls back to `sFilename_mesh_boundary`.** (`naturalearth_land` is kept as the Natural Earth path key; `sFilename_land_vector`, `land_vector_in`, and `land_vector` are removed.) |
 | `naturalearth_resolution` | — | Default Natural Earth resolution (`"110m"`, `"50m"`, `"10m"`, default `"110m"`) used **only** when `iFlag_preprocess_coastline = 1` and `sFilename_coastline_boundary` is `None`. |
 | `sFilename_coastline_raster` | — | Optional GeoTIFF mask produced when `rasterize = True`; used only by JIGSAW spacing (`iFlag_spac_coastline`). |

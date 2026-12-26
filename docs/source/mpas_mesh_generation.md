@@ -78,9 +78,9 @@ resolutions:
 paths:
   region_geometry: data/region.geojson
   output_workspace: ./output/mpas_run
-  river_network_raster: data/river_networks.tif
+  river_network_vector: data/river_networks.geojson
   lake_boundary_vector: data/lake_boundary.geojson
-  coastline_raster: data/coastline_mask.tif
+  coastline_vector: data/coastline_mask.geojson
 
 jigsaw:
   standalone: true
@@ -113,7 +113,7 @@ jigsaw:
 - **`paths`**:
   - `region_geometry`: GeoJSON file defining the study domain boundary (or empty for global).
   - `output_workspace`: Directory where outputs, logs, and intermediate meshes are saved.
-  - Feature files (`river_network_raster`, `lake_boundary_vector`, etc.).
+  - Feature vector files (`river_network_vector`, `lake_boundary_vector`, `coastline_vector`, etc.; spacing rasters are generated during preprocessing).
 - **`jigsaw`**:
   - Fine-grained control flags for JIGSAW sizing and geometry constraints.
   - Sizing grid resolution (`ncolumn_space`, `nrow_space`).

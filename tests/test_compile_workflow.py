@@ -49,16 +49,18 @@ def test_compile_workflow_passes_jigsaw_input_files():
             "workflow": {"mesh_type": "mpas"},
             "paths": {
                 "workspace_output": "./output",
-                "river_network_raster": "river_network.tif",
+                "river_network_vector": "river_network.geojson",
                 "lake_boundary_vector": "lake_boundary.geojson",
-                "watershed_boundary_raster": "watershed_boundary.tif",
+                "watershed_boundary_vector": "watershed_boundary.geojson",
             },
         }
     )
 
-    assert config["sFilename_river_network_raster"] == "river_network.tif"
+    assert config["sFilename_river_network_vector"] == "river_network.geojson"
     assert config["sFilename_lake_boundary_vector"] == "lake_boundary.geojson"
-    assert config["sFilename_watershed_boundary_raster"] == "watershed_boundary.tif"
+    assert config["sFilename_watershed_boundary_vector"] == "watershed_boundary.geojson"
+    assert "sFilename_river_network_raster" not in config
+    assert "sFilename_watershed_boundary_raster" not in config
 
 
 def test_compile_workflow_boundary_file():

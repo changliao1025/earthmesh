@@ -52,7 +52,7 @@ resolutions:
 paths:
   region_geometry: path/to/region_boundary.geojson
   output_workspace: ./output/my_mpas_mesh
-  river_network_raster: path/to/river_network.tif
+  river_network_vector: path/to/river_network.geojson
 
 jigsaw:
   standalone: true

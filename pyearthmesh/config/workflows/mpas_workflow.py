@@ -174,20 +174,14 @@ class MPASWorkflow(BaseWorkflow):
             config["iFlag_geom_dam"] = True
             config["iFlag_spac_dam"] = True
 
-        # Forward optional JIGSAW feature files to the native filenames used by
-        # run_jigsaw.
+        # Forward optional JIGSAW feature vector files to the native filenames used by
+        # run_jigsaw (spacing rasters are generated during preprocessing from conditioned vectors).
         feature_files = {
             "city_vector": "sFilename_city_vector",
-            "city_raster": "sFilename_city_raster",
             "river_network_vector": "sFilename_river_network_vector",
-            "river_network_raster": "sFilename_river_network_raster",
             "coastline_vector": "sFilename_coastline_vector",
-            "coastline_raster": "sFilename_coastline_raster",
             "watershed_boundary_vector": "sFilename_watershed_boundary_vector",
-            "watershed_boundary_raster": "sFilename_watershed_boundary_raster",
             "lake_boundary_vector": "sFilename_lake_boundary_vector",
-            "lake_boundary_raster": "sFilename_lake_boundary_raster",
-            "mesh_boundary": "sFilename_mesh_boundary",
             "mesh_boundary": "sFilename_mesh_boundary",
             "boundary_file": "sFilename_mesh_boundary",
         }
@@ -195,6 +189,22 @@ class MPASWorkflow(BaseWorkflow):
             value = paths.get(path_key) or features.get(path_key)
             if value:
                 config[config_key] = value
+
+        # Default all min_edge_length_* preprocessing thresholds (meters) from
+        # the corresponding feature resolution (km) when not explicitly set.
+        prep_cfg = dict(config.get("aConfig_preprocessing") or {})
+        for feature, res_key in (
+            ("river_network", "dResolution_river_network"),
+            ("coastline", "dResolution_coastline"),
+            ("watershed_boundary", "dResolution_watershed_boundary"),
+            ("lake_boundary", "dResolution_lake_boundary"),
+        ):
+            min_key = f"min_edge_length_{feature}"
+            if prep_cfg.get(min_key) is None:
+                res_km = config.get(res_key)
+                if res_km is not None and float(res_km) > 0:
+                    prep_cfg[min_key] = float(res_km) * 1000.0
+        config["aConfig_preprocessing"] = prep_cfg
 
         return config
 

@@ -21,6 +21,87 @@ gdal.UseExceptions()
 logger = logging.getLogger(__name__)
 
 
+def _format_vertices_wkt(aLonVertex, aLatVertex):
+    """Format vertex longitude/latitude arrays as a WKT geometry string."""
+    aCoords = [(float(lon), float(lat)) for lon, lat in zip(aLonVertex, aLatVertex)]
+    n = len(aCoords)
+    if n == 0:
+        return "GEOMETRYCOLLECTION EMPTY"
+    if n == 1:
+        return f"POINT ({aCoords[0][0]:.6f} {aCoords[0][1]:.6f})"
+    if n == 2:
+        sPoints = ", ".join(f"{lon:.6f} {lat:.6f}" for lon, lat in aCoords)
+        return f"LINESTRING ({sPoints})"
+    aRing = aCoords + [aCoords[0]]
+    sPoints = ", ".join(f"{lon:.6f} {lat:.6f}" for lon, lat in aRing)
+    return f"POLYGON (({sPoints}))"
+
+
+def _cell_intersects_boundary(
+    dLongitude_center, dLatitude_center, aLonVertex, aLatVertex, pBoundary
+):
+    """Return True if a cell's center/vertex convex hull intersects pBoundary."""
+    if pBoundary is None:
+        return True
+    pPoints = ogr.Geometry(ogr.wkbMultiPoint)
+    pCenter = ogr.Geometry(ogr.wkbPoint)
+    pCenter.AddPoint(float(dLongitude_center), float(dLatitude_center))
+    pPoints.AddGeometry(pCenter)
+    for lon, lat in zip(aLonVertex, aLatVertex):
+        pPt = ogr.Geometry(ogr.wkbPoint)
+        pPt.AddPoint(float(lon), float(lat))
+        pPoints.AddGeometry(pPt)
+    pHull = pPoints.ConvexHull()
+    return bool(pHull.Intersects(pBoundary))
+
+
+def _validate_geometry(pGeometry):
+    """Validate an OGR geometry and capture any GDAL/GEOS warning reason."""
+    aReasons = []
+
+    def _error_handler(err_class, err_num, err_msg):
+        if err_msg:
+            aReasons.append(str(err_msg).strip())
+
+    gdal.PushErrorHandler(_error_handler)
+    try:
+        bValid = bool(pGeometry.IsValid())
+    finally:
+        gdal.PopErrorHandler()
+    sReason = "; ".join(aReasons) if aReasons else "unknown reason"
+    return bValid, sReason
+
+
+def _setup_mpas_log_handlers(sFilename_log):
+    """Attach a FileHandler (and StreamHandler if root has none) to module logger."""
+    aAdded_handlers = []
+    pFormatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+
+    if sFilename_log:
+        sLog_dir = os.path.dirname(os.path.abspath(sFilename_log))
+        if sLog_dir:
+            os.makedirs(sLog_dir, exist_ok=True)
+        pFile_handler = logging.FileHandler(sFilename_log, mode="w", encoding="utf-8")
+        pFile_handler.setLevel(logging.WARNING)
+        pFile_handler.setFormatter(pFormatter)
+        logger.addHandler(pFile_handler)
+        aAdded_handlers.append(pFile_handler)
+
+        bHas_stream = bool(logging.getLogger().handlers) or any(
+            isinstance(h, logging.StreamHandler)
+            and not isinstance(h, logging.FileHandler)
+            for h in logger.handlers
+        )
+        if not bHas_stream:
+            pStream_handler = logging.StreamHandler()
+            pStream_handler.setLevel(logging.WARNING)
+            pStream_handler.setFormatter(pFormatter)
+            logger.addHandler(pStream_handler)
+            aAdded_handlers.append(pStream_handler)
+
+    return aAdded_handlers
+
+
 def create_mpas_mesh(
     sFilename_output_in,
     iFlag_global_in=None,
@@ -42,6 +123,7 @@ def create_mpas_mesh(
     aFilename_coastline_in=None,
     iFlag_read_mesh_in=None,
     iFlag_generate_mesh_in=None,
+    sFilename_log_in=None,
 ):
     """
     Create a MPAS mesh from a JIGSAW-generated NetCDF file.
@@ -67,10 +149,73 @@ def create_mpas_mesh(
         aFilename_coastline_in (list): List of coastline filenames.
         iFlag_read_mesh_in (int): Reserved for future use.
         iFlag_generate_mesh_in (int): Reserved for future use.
+        sFilename_log_in (str): Optional path to log file for mesh warnings.
+            Defaults to ``<output_stem>.log`` alongside ``sFilename_output_in``.
 
     Returns:
         list: List of pympas cell objects in the domain.
     """
+    if sFilename_log_in is not None:
+        sFilename_log = sFilename_log_in
+    elif sFilename_output_in:
+        sFilename_log = os.path.splitext(sFilename_output_in)[0] + ".log"
+    else:
+        sFilename_log = None
+
+    aAdded_handlers = _setup_mpas_log_handlers(sFilename_log)
+    try:
+        return _create_mpas_mesh_impl(
+            sFilename_output_in=sFilename_output_in,
+            iFlag_global_in=iFlag_global_in,
+            iFlag_save_mesh_in=iFlag_save_mesh_in,
+            iFlag_run_jigsaw_in=iFlag_run_jigsaw_in,
+            iFlag_antarctic_in=iFlag_antarctic_in,
+            iFlag_arctic_in=iFlag_arctic_in,
+            iFlag_fill_hole_in=iFlag_fill_hole_in,
+            pBoundary_in=pBoundary_in,
+            sFilename_mesh_boundary_in=sFilename_mesh_boundary_in,
+            sWorkspace_jigsaw_in=sWorkspace_jigsaw_in,
+            sFilename_mpas_mesh_netcdf_in=sFilename_mpas_mesh_netcdf_in,
+            sFilename_jigsaw_mesh_netcdf_in=sFilename_jigsaw_mesh_netcdf_in,
+            sFilename_land_ocean_mask_in=sFilename_land_ocean_mask_in,
+            aConfig_jigsaw_in=aConfig_jigsaw_in,
+            aFilename_river_network_in=aFilename_river_network_in,
+            aFilename_watershed_boundary_in=aFilename_watershed_boundary_in,
+            aFilename_lake_boundary_in=aFilename_lake_boundary_in,
+            aFilename_coastline_in=aFilename_coastline_in,
+            iFlag_read_mesh_in=iFlag_read_mesh_in,
+            iFlag_generate_mesh_in=iFlag_generate_mesh_in,
+            sFilename_log=sFilename_log,
+        )
+    finally:
+        for pHandler in aAdded_handlers:
+            logger.removeHandler(pHandler)
+            pHandler.close()
+
+
+def _create_mpas_mesh_impl(
+    sFilename_output_in,
+    iFlag_global_in=None,
+    iFlag_save_mesh_in=None,
+    iFlag_run_jigsaw_in=None,
+    iFlag_antarctic_in=None,
+    iFlag_arctic_in=None,
+    iFlag_fill_hole_in=None,
+    pBoundary_in=None,
+    sFilename_mesh_boundary_in=None,
+    sWorkspace_jigsaw_in=None,
+    sFilename_mpas_mesh_netcdf_in=None,
+    sFilename_jigsaw_mesh_netcdf_in=None,
+    sFilename_land_ocean_mask_in=None,
+    aConfig_jigsaw_in=None,
+    aFilename_river_network_in=None,
+    aFilename_watershed_boundary_in=None,
+    aFilename_lake_boundary_in=None,
+    aFilename_coastline_in=None,
+    iFlag_read_mesh_in=None,
+    iFlag_generate_mesh_in=None,
+    sFilename_log=None,
+):
     import netCDF4 as nc
 
     if iFlag_global_in is None:
@@ -357,7 +502,13 @@ def create_mpas_mesh(
         dLongitude_center = float(aLongitudeCell_180[i])
         dLatitude_center = float(aLatitudeCell[i])
         if dLongitude_center > 180:
-            print("Warning: longitude > 180")
+            logger.warning(
+                "MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f): longitude > 180",
+                lCellID,
+                i,
+                dLongitude_center,
+                dLatitude_center,
+            )
         # vertex
         aCellOnCellIndex = np.array(aCellsOnCell[i, :])
         aEdgesOnCellIndex = np.array(aEdgesOnCell[i, :])
@@ -366,12 +517,13 @@ def create_mpas_mesh(
         aVertexIndex = aVertexOnCellIndex[dummy0]
         if len(aVertexIndex) != len(set(aVertexIndex)):
             logger.warning(
-                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
-                "duplicates found in aVertexIndex",
+                "Skipping MPAS cell lCellID=%s (index=%d, center=POINT (%.6f %.6f)): "
+                "duplicates found in aVertexIndex; wkt=%s",
                 lCellID,
                 i,
                 dLongitude_center,
                 dLatitude_center,
+                _format_vertices_wkt(aCoords_gcs[:, 0], aCoords_gcs[:, 1]),
             )
             iFlag_success = 0
             return iFlag_success, aList
@@ -380,12 +532,13 @@ def create_mpas_mesh(
         aEdgeIndex = aEdgesOnCellIndex[dummy1]
         if len(aEdgeIndex) != len(set(aEdgeIndex)):
             logger.warning(
-                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
-                "duplicates found in aEdgeIndex",
+                "Skipping MPAS cell lCellID=%s (index=%d, center=POINT (%.6f %.6f)): "
+                "duplicates found in aEdgeIndex; wkt=%s",
                 lCellID,
                 i,
                 dLongitude_center,
                 dLatitude_center,
+                _format_vertices_wkt(aCoords_gcs[:, 0], aCoords_gcs[:, 1]),
             )
             iFlag_success = 0
             return iFlag_success, aList
@@ -410,23 +563,25 @@ def create_mpas_mesh(
                 )
             except ValueError as exc:
                 logger.warning(
-                    "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): %s",
+                    "Skipping MPAS cell lCellID=%s (index=%d, center=POINT (%.6f %.6f)): %s; wkt=%s",
                     lCellID,
                     i,
                     dLongitude_center,
                     dLatitude_center,
                     exc,
+                    _format_vertices_wkt(aCoords_gcs[:, 0], aCoords_gcs[:, 1]),
                 )
                 iFlag_success = 0
                 return iFlag_success, aList
             if pmpas is None:
                 logger.warning(
-                    "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
-                    "failed to construct mesh cell",
+                    "Skipping MPAS cell lCellID=%s (index=%d, center=POINT (%.6f %.6f)): "
+                    "failed to construct mesh cell; wkt=%s",
                     lCellID,
                     i,
                     dLongitude_center,
                     dLatitude_center,
+                    _format_vertices_wkt(aCoords_gcs[:, 0], aCoords_gcs[:, 1]),
                 )
                 iFlag_success = 0
                 return iFlag_success, aList
@@ -467,12 +622,13 @@ def create_mpas_mesh(
             return iFlag_success, aList
         else:
             logger.warning(
-                "Skipping MPAS cell lCellID=%s (index=%d, center=(%.6f, %.6f)): "
-                "len(aVertexIndex) != len(aVertexIndexOnEdge)",
+                "Skipping MPAS cell lCellID=%s (index=%d, center=POINT (%.6f %.6f)): "
+                "len(aVertexIndex) != len(aVertexIndexOnEdge); wkt=%s",
                 lCellID,
                 i,
                 dLongitude_center,
                 dLatitude_center,
+                _format_vertices_wkt(aCoords_gcs[:, 0], aCoords_gcs[:, 1]),
             )
             # we will not add this cell if something is wrong
             iFlag_success = 0
@@ -484,6 +640,8 @@ def create_mpas_mesh(
             # center
             dLongitude_center = float(aLongitudeCell_180[i])
             dLatitude_center = float(aLatitudeCell[i])
+            if dLatitude_center >= -60:
+                continue
             aVertexOnCellIndex = np.array(aVertexOnCell[i, :])
             dummy0 = np.where(aVertexOnCellIndex > 0)
             aVertexIndex = aVertexOnCellIndex[dummy0]
@@ -491,7 +649,18 @@ def create_mpas_mesh(
             aLatVertex = aLatitudeVertex[aVertexIndex - 1]
             nVertex = len(aLonVertex)
             if nVertex < 3:
-                print("Warning: nVertex < 3")
+                lCellID = int(aIndexToCellID[i])
+                logger.warning(
+                    "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                    "nVertex < 3; wkt=%s",
+                    lCellID,
+                    i,
+                    dLongitude_center,
+                    dLatitude_center,
+                    nVertex,
+                    _format_vertices_wkt(aLonVertex, aLatVertex),
+                )
+                n_skipped += 1
                 continue
             # first check if it is within the boundary
             iFlag = False
@@ -518,8 +687,21 @@ def create_mpas_mesh(
 
             if iFlag == True:
                 # check polygon
-                if pPolygon.IsValid() == False:
-                    print("Warning: invalid polygon")
+                bValid, sReason = _validate_geometry(pPolygon)
+                if not bValid:
+                    lCellID = int(aIndexToCellID[i])
+                    logger.warning(
+                        "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                        "invalid polygon (%s); wkt=%s",
+                        lCellID,
+                        i,
+                        dLongitude_center,
+                        dLatitude_center,
+                        nVertex,
+                        sReason,
+                        _format_vertices_wkt(aLonVertex, aLatVertex),
+                    )
+                    n_skipped += 1
                     continue
 
                 lCellID = int(aIndexToCellID[i])
@@ -579,6 +761,8 @@ def create_mpas_mesh(
                 # center
                 dLongitude_center = float(aLongitudeCell_180[i])
                 dLatitude_center = float(aLatitudeCell[i])
+                if dLatitude_center <= 55.0:
+                    continue
                 aVertexOnCellIndex = np.array(aVertexOnCell[i, :])
                 dummy0 = np.where(aVertexOnCellIndex > 0)
                 aVertexIndex = aVertexOnCellIndex[dummy0]
@@ -586,7 +770,18 @@ def create_mpas_mesh(
                 aLatVertex = aLatitudeVertex[aVertexIndex - 1]
                 nVertex = len(aLonVertex)
                 if nVertex < 3:
-                    print("Warning: nVertex < 3")
+                    lCellID = int(aIndexToCellID[i])
+                    logger.warning(
+                        "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                        "nVertex < 3; wkt=%s",
+                        lCellID,
+                        i,
+                        dLongitude_center,
+                        dLatitude_center,
+                        nVertex,
+                        _format_vertices_wkt(aLonVertex, aLatVertex),
+                    )
+                    n_skipped += 1
                     continue
                 # first check if it is within the boundary
                 iFlag = False
@@ -611,8 +806,21 @@ def create_mpas_mesh(
                     pass
 
                 if iFlag == True:
-                    if pPolygon.IsValid() == False:
-                        print("Warning: invalid polygon")
+                    bValid, sReason = _validate_geometry(pPolygon)
+                    if not bValid:
+                        lCellID = int(aIndexToCellID[i])
+                        logger.warning(
+                            "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                            "invalid polygon (%s); wkt=%s",
+                            lCellID,
+                            i,
+                            dLongitude_center,
+                            dLatitude_center,
+                            nVertex,
+                            sReason,
+                            _format_vertices_wkt(aLonVertex, aLatVertex),
+                        )
+                        n_skipped += 1
                         continue
 
                     lCellID = int(aIndexToCellID[i])
@@ -666,9 +874,18 @@ def create_mpas_mesh(
                         n_skipped += 1
             pass
         else:
+            pBoundary_env = (
+                pBoundary.GetEnvelope()
+                if (iFlag_global == 0 and pBoundary is not None)
+                else None
+            )
             for i in range(ncell):
                 dLongitude_center = float(aLongitudeCell_180[i])
                 dLatitude_center = float(aLatitudeCell[i])
+                if iFlag_global == 1 and (
+                    dLatitude_center < -60 or dLatitude_center > 85
+                ):
+                    continue
                 # vertex
                 aVertexOnCellIndex = np.array(aVertexOnCell[i, :])
                 dummy0 = np.where(aVertexOnCellIndex > 0)
@@ -676,8 +893,44 @@ def create_mpas_mesh(
                 aLonVertex = aLongitudeVertex_180[aVertexIndex - 1]
                 aLatVertex = aLatitudeVertex[aVertexIndex - 1]
                 nVertex = len(aLonVertex)
+                if pBoundary_env is not None:
+                    b_lon_min, b_lon_max, b_lat_min, b_lat_max = pBoundary_env
+                    if nVertex > 0:
+                        c_lon_min = min(dLongitude_center, float(np.min(aLonVertex)))
+                        c_lon_max = max(dLongitude_center, float(np.max(aLonVertex)))
+                        c_lat_min = min(dLatitude_center, float(np.min(aLatVertex)))
+                        c_lat_max = max(dLatitude_center, float(np.max(aLatVertex)))
+                    else:
+                        c_lon_min = c_lon_max = dLongitude_center
+                        c_lat_min = c_lat_max = dLatitude_center
+                    if (c_lon_max - c_lon_min) <= 100 and (
+                        c_lon_max < b_lon_min
+                        or c_lon_min > b_lon_max
+                        or c_lat_max < b_lat_min
+                        or c_lat_min > b_lat_max
+                    ):
+                        continue
                 if nVertex < 3:
-                    print("Warning: nVertex < 3")
+                    if iFlag_global == 0 and not _cell_intersects_boundary(
+                        dLongitude_center,
+                        dLatitude_center,
+                        aLonVertex,
+                        aLatVertex,
+                        pBoundary,
+                    ):
+                        continue
+                    lCellID = int(aIndexToCellID[i])
+                    logger.warning(
+                        "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                        "nVertex < 3; wkt=%s",
+                        lCellID,
+                        i,
+                        dLongitude_center,
+                        dLatitude_center,
+                        nVertex,
+                        _format_vertices_wkt(aLonVertex, aLatVertex),
+                    )
+                    n_skipped += 1
                     continue
                 # first check if it is within the boundary
                 ring = ogr.Geometry(ogr.wkbLinearRing)
@@ -728,8 +981,21 @@ def create_mpas_mesh(
                                     pPolygon_part.AddGeometry(ring_part)
                                     pMultiPolygon.AddGeometry(pPolygon_part)
                                 # then check within
-                                if pMultiPolygon.IsValid() == False:
-                                    print("Warning: invalid multipolygon")
+                                bValid, sReason = _validate_geometry(pMultiPolygon)
+                                if not bValid:
+                                    lCellID = int(aIndexToCellID[i])
+                                    logger.warning(
+                                        "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                                        "invalid multipolygon (%s); wkt=%s",
+                                        lCellID,
+                                        i,
+                                        dLongitude_center,
+                                        dLatitude_center,
+                                        nVertex,
+                                        sReason,
+                                        _format_vertices_wkt(aLonVertex, aLatVertex),
+                                    )
+                                    n_skipped += 1
                                     continue
                                 else:
                                     # replace original polygon
@@ -748,8 +1014,29 @@ def create_mpas_mesh(
                         # need some attention here
                         pass
                     else:
-                        if pPolygon.IsValid() == False:
-                            print("Warning: invalid polygon")
+                        bValid, sReason = _validate_geometry(pPolygon)
+                        if not bValid:
+                            if not _cell_intersects_boundary(
+                                dLongitude_center,
+                                dLatitude_center,
+                                aLonVertex,
+                                aLatVertex,
+                                pBoundary,
+                            ):
+                                continue
+                            lCellID = int(aIndexToCellID[i])
+                            logger.warning(
+                                "Skipping MPAS cell lCellID=%s (index=%d, lon=%.6f, lat=%.6f, nVertex=%d): "
+                                "invalid polygon (%s); wkt=%s",
+                                lCellID,
+                                i,
+                                dLongitude_center,
+                                dLatitude_center,
+                                nVertex,
+                                sReason,
+                                _format_vertices_wkt(aLonVertex, aLatVertex),
+                            )
+                            n_skipped += 1
                             continue
                         else:
                             if pPolygon.Within(pBoundary):
@@ -862,9 +1149,16 @@ def create_mpas_mesh(
             aMpas_out.append(pCell)
 
     if n_skipped > 0:
-        logger.warning(
-            "Skipped %d invalid MPAS cell(s) during mesh creation",
-            n_skipped,
-        )
+        if sFilename_log:
+            logger.warning(
+                "Skipped %d invalid MPAS cell(s) during mesh creation (log saved to: %s)",
+                n_skipped,
+                sFilename_log,
+            )
+        else:
+            logger.warning(
+                "Skipped %d invalid MPAS cell(s) during mesh creation",
+                n_skipped,
+            )
 
     return aMpas_out

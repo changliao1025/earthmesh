@@ -98,11 +98,8 @@ paths:
   mesh_boundary: ./input/watershed_boundary/watershed_boundary.geojson
   spatial_reference: ./input/watershed_boundary/watershed_boundary.geojson
   river_network_vector: ./input/river/rivers_simplified.geojson
-  river_network_raster: ./input/river/river_network_mask.tif
   watershed_boundary_vector: ./input/watershed_boundary/watershed_boundary.geojson
-  watershed_boundary_raster: ./input/watershed_boundary/watershed_boundary_mask.tif
   coastline_vector: ./input/coastline/land_ocean_mask.geojson
-  coastline_raster: ./input/coastline/land_ocean_mask.tif
   region_geometry: ./input/region.geojson
   naturalearth_land: ./input/naturalearth_land.geojson
 

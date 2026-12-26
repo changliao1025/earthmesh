@@ -30,6 +30,8 @@ Contents
 
    architecture
    config_manager_architecture
+   jigsaw_resolution_flow
+   jigsaw_to_mpas_conditioning
 
 .. toctree::
    :maxdepth: 1

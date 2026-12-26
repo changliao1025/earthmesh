@@ -5,12 +5,12 @@ from pathlib import Path
 
 from pyearth.system.python.get_python_environment import get_python_environment
 
-from pyearthmesh.classes.base_case import BaseCase
+from pyearthmesh.classes.meshcase import MeshCase
 
 sDate_default = datetime.datetime.today().strftime("%Y%m%d")
 
 
-class mpascase(BaseCase):
+class mpascase(MeshCase):
     iFlag_standalone = 1
     iFlag_create_directory = 1
     iFlag_save_config = 1
@@ -229,10 +229,6 @@ class mpascase(BaseCase):
         preprocessing, and boundary vector conversion before mesh generation.
         """
         from pyearthmesh.meshes.generate_mesh import check_mesh_parameters
-        from pyearthmesh.meshes.preprocess_boundaries import (
-            preprocess_mesh_boundaries,
-            preprocess_mesh_coastline,
-        )
 
         # Ensure the main output directory exists
         Path(self.sWorkspace_output).mkdir(parents=True, exist_ok=True)
@@ -271,18 +267,14 @@ class mpascase(BaseCase):
 
         check_mesh_parameters(self.config, strict=False)
 
-        if (
-            self.iFlag_land_ocean_mask == 1
-            and int(bool(self.config.get("iFlag_preprocess_coastline", 1))) == 1
-        ):
+        if self.should_preprocess_coastline or self._has_jigsaw_feature_preprocessing():
             river_vec = None
             jigsaw_cfg = self.config.get("aConfig_jigsaw")
             if isinstance(jigsaw_cfg, dict) and jigsaw_cfg.get(
                 "sFilename_river_network_vector"
             ):
                 river_vec = [jigsaw_cfg["sFilename_river_network_vector"]]
-            result = preprocess_mesh_coastline(
-                mesh_config=self.config,
+            result = self.preprocess(
                 output_workspace=self.sWorkspace_output,
                 river_network_vector=river_vec,
             )
@@ -290,8 +282,7 @@ class mpascase(BaseCase):
                 self.sFilename_land_ocean_mask = result["coastline_vector"]
 
         if self.iFlag_mesh_boundary == 1 or self.iFlag_land_ocean_mask == 1:
-            boundary_result = preprocess_mesh_boundaries(
-                mesh_config=self.config,
+            boundary_result = self.preprocess_boundaries(
                 mesh_boundary_geojson=mesh_boundary_geojson,
                 coastline_boundary_geojson=coastline_boundary_geojson,
                 use_mesh_boundary=(self.iFlag_mesh_boundary == 1),

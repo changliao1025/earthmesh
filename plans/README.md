@@ -12,7 +12,7 @@ This directory contains architectural specifications, implementation plans, and 
 | [**`zarr_implementation_plan.md`**](zarr_implementation_plan.md) | Feature Roadmap | **Phases 1 & 2 Complete; Phases 3–5 Pending** | [`pyearthmesh/utility/zarr_config.py`](../pyearthmesh/utility/zarr_config.py), [`pyearthmesh/utility/zarr_io.py`](../pyearthmesh/utility/zarr_io.py), [`pyearthmesh/utility/convert_mesh_formats.py`](../pyearthmesh/utility/convert_mesh_formats.py) | Verified with [`examples/zarr/example_convert_to_zarr.py`](../examples/zarr/example_convert_to_zarr.py) |
 | [**`archive/two_tier_staged_plan.md`**](archive/two_tier_staged_plan.md) | Rollout Plan | **Completed** | Full staged rollout of the two-tier compiler boundary (Steps 1–6) | Fully covered by unit tests |
 | [**`archive/mpas_workflow_redesign.md`**](archive/mpas_workflow_redesign.md) | Redesign Spec | **Completed & Superseded** | JSON workflow config loader merged into `config_manager.py`, `MPASWorkflow`, `mpas_example.py` | Verified in MPAS example and tests |
-| [**`archive/buffer_simplification_plan.md`**](archive/buffer_simplification_plan.md) | Feature Plan | **Completed** | [`create_coastline_buffer`](../pyearthmesh/utility/create_coastline_buffer.py) (`iFlag_simplify_in=1`) | Used in coastline buffer workflows |
+| [**`archive/buffer_simplification_plan.md`**](archive/buffer_simplification_plan.md) | Feature Plan | **Completed** | [`create_coastline_vector_buffer`](../pyearthmesh/utility/create_coastline_vector_buffer.py) (`iFlag_simplify_in=1`) | Used in coastline buffer workflows |
 
 ---
 

@@ -32,6 +32,7 @@ class WorkflowSpec:
         flags: dict[str, Any] | None = None,
         execution: dict[str, Any] | None = None,
         features: dict[str, Any] | None = None,
+        preprocessing: dict[str, Any] | None = None,
     ):
         self.mesh_type = self._normalize_mesh_type(mesh_type)
         self.case_index = int(case_index)
@@ -42,6 +43,7 @@ class WorkflowSpec:
         self.flags = dict(flags or {})
         self.execution = dict(execution or {})
         self.features = dict(features or {})
+        self.preprocessing = dict(preprocessing or {})
 
         if self.case_index < 1:
             raise ValueError("case_index must be a positive integer")
@@ -85,6 +87,7 @@ class WorkflowSpec:
             flags=data.get("flags"),
             execution=data.get("execution"),
             features=data.get("features"),
+            preprocessing=data.get("preprocessing"),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -98,10 +101,11 @@ class WorkflowSpec:
             "flags": self.flags,
             "execution": self.execution,
             "features": self.features,
+            "preprocessing": self.preprocessing,
         }
 
 
-from pyearthmesh.classes.base_case import BaseCase
+from pyearthmesh.classes.basecase import BaseCase
 
 
 class BaseWorkflow(ABC):
@@ -119,6 +123,7 @@ class BaseWorkflow(ABC):
         self.region = config.get("region", {})
         self.features = config.get("features", {})
         self.jigsaw = config.get("jigsaw", {})
+        self.preprocessing = config.get("preprocessing", {})
         #: underlying case object (e.g. mpascase), built by ``build_case``
         self.case = None
         #: flat mesh config assembled for the case object (for inspection/debug)
@@ -227,18 +232,36 @@ class BaseWorkflow(ABC):
         native_config["sFilename_mesh_boundary"] = boundary_file or None
         native_config["iFlag_mesh_boundary"] = i_flag_mesh_boundary
 
+        preprocessing = spec_data.get("preprocessing")
         land_ocean_mask = paths.get("naturalearth_land")
         region_geometry = paths.get("region_geometry")
-        if land_ocean_mask or region_geometry:
+        if (
+            (isinstance(preprocessing, dict) and preprocessing)
+            or land_ocean_mask
+            or region_geometry
+        ):
             prep_cfg = dict(native_config.get("aConfig_preprocessing") or {})
-            if land_ocean_mask:
+            if isinstance(preprocessing, dict):
+                prep_cfg.update(
+                    {k: v for k, v in preprocessing.items() if v is not None}
+                )
+            if land_ocean_mask and not prep_cfg.get("naturalearth_land"):
                 prep_cfg["naturalearth_land"] = land_ocean_mask
                 native_config.setdefault(
                     "sFilename_coastline_boundary", land_ocean_mask
                 )
-            if region_geometry:
+            if region_geometry and not prep_cfg.get("region_geometry"):
                 prep_cfg["region_geometry"] = region_geometry
             native_config["aConfig_preprocessing"] = prep_cfg
+
+        if "land_ocean_mask" in flags:
+            native_config["iFlag_land_ocean_mask"] = (
+                1 if flags["land_ocean_mask"] else 0
+            )
+        if "preprocess_coastline" in flags:
+            native_config["iFlag_preprocess_coastline"] = (
+                1 if flags["preprocess_coastline"] else 0
+            )
 
         if "global" in flags:
             native_config["iFlag_global"] = 1 if flags["global"] else 0
@@ -361,6 +384,7 @@ class BaseWorkflow(ABC):
                 ),
                 "jigsaw": self.jigsaw,
             },
+            "preprocessing": self.preprocessing,
         }
         return self.compile_from_spec(spec_data)
 

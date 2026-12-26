@@ -17,12 +17,15 @@ from pyearth.toolbox.management.vector.remove_small_polygon import remove_small_
 from pyearthmesh.meshes.structured.dggs.healpix.create_rhealpix_mesh import (
     create_rhealpix_mesh,
 )
-from pyearthmesh.utility.coastline.create_coastline_buffer import (
-    create_coastline_buffer,
+from pyearthmesh.utility.coastline.create_coastline_vector_buffer import (
+    create_coastline_vector_buffer,
 )
 from pyearthmesh.utility.coastline.extract_land_meshcells import (
     extract_land_meshcells,
     extract_land_meshcells_multi_tile,
+)
+from pyearthmesh.utility.coastline.preprocess_coastline import (
+    preprocess_coastline_vector,
 )
 from pyearthmesh.utility.geometry.mesh_utility import check_mesh_quality
 
@@ -91,14 +94,21 @@ else:
         sWorkspace_output, "healpix_mesh_touch.parquet"
     )
 
+    sFilename_coastline_preprocessed = preprocess_coastline_vector(
+        sWorkspace_output=sWorkspace_coastline_output,
+        sResolution_nature_earth_coastline_in=sResolution_nature_earth_coastline,
+        iFlag_antarctic_in=0,
+        dThreshold_area_island=dThreshold_area_island,
+        iFlag_verbose_in=1,
+    )
     sFilename_land_ocean_mask = os.path.join(
         sWorkspace_coastline_output, "land_ocean_mask_wo_island_w_buffer.geojson"
     )
-    create_coastline_buffer(
-        dThreshold_area_island,
-        dDistance_buffer_meter,
-        sFilename_land_ocean_mask,
-        iFlag_antarctic_in=0,
+    create_coastline_vector_buffer(
+        sFilename_vector_in=sFilename_coastline_preprocessed,
+        sFilename_vector_out=sFilename_land_ocean_mask,
+        dDistance_buffer_meter=dDistance_buffer_meter,
+        dThreshold_area_island=dThreshold_area_island,
         iFlag_verbose_in=1,
     )
 

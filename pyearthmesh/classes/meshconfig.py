@@ -30,9 +30,9 @@ class JigsawConfig(BaseMeshConfig):
     def get_default_config(self):
         """Returns a dictionary with all default JIGSAW configuration values"""
         return {
-            # Grid resolution parameters
-            "ncolumn_space": 360,  # Number of columns in spacing grid (longitude)
-            "nrow_space": 180,  # Number of rows in spacing grid (latitude)
+            # Grid resolution parameters (None = auto-derive from finest active spacing feature)
+            "ncolumn_space": None,  # Number of columns in spacing grid (longitude)
+            "nrow_space": None,  # Number of rows in spacing grid (latitude)
             "dSpac_value": 100.0,  # Default spacing value
             # Feature flags for geometry generation
             "iFlag_geom": False,  # Enable geometry generation
